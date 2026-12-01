@@ -83,6 +83,11 @@
   .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 4px; }
   .live-dot.on { background: var(--up); box-shadow: 0 0 0 3px var(--up-soft); }
   .sub { font-size: 11px; color: var(--muted); }
+  .countdown { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ring { width: 22px; height: 22px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 3; }
+  .ring .bg { stroke: var(--neutral-soft); } .ring .fg { stroke: var(--accent); transition: stroke-dashoffset .9s linear; }
+  .moves b { font-weight: 700; }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -100,8 +105,6 @@
     <button data-v="bt">Backtest</button>
   </nav>
   <div class="right">
-    <span id="liveChip" class="muted" style="font-size:12px"></span>
-    <label class="model-pick" title="Refresh prices of the stocks on screen every 10 seconds"><input type="checkbox" id="liveOn" checked> Live prices (10s)</label>
     <label class="model-pick"><span id="llmProvider">AI model</span><select id="modelSelect"><option>Loading…</option></select></label>
     <button class="primary" id="scanBtn">↻ Run scan</button>
   </div>
@@ -112,6 +115,14 @@
     <span id="asOf" class="muted">No scan yet</span>
     <span id="regime"></span>
     <span id="scanState" class="row" hidden><span class="progress"><i id="scanBar" style="width:0"></i></span><span id="scanStep" class="muted"></span></span>
+    <span class="row" style="margin-left:auto;gap:12px">
+      <span id="liveChip" class="muted" style="font-size:12px"></span>
+      <span class="countdown" id="countdown" title="Time until the next price refresh, and what changed last time">
+        <svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="bg" cx="12" cy="12" r="9"/><circle class="fg" id="ringFg" cx="12" cy="12" r="9" stroke-dasharray="56.5" stroke-dashoffset="0"/></svg>
+        <span id="cdText">–</span><span class="moves" id="cdMoves"></span>
+      </span>
+      <label class="model-pick" title="Refresh prices of the stocks on screen every 10 seconds"><input type="checkbox" id="liveOn" checked> Live prices (10s)</label>
+    </span>
   </div>
 
   <div id="banner"></div>
@@ -445,7 +456,7 @@ function renderBacktest() {
 
 // ---- live prices ----
 const LIVE_MS = 10000, CLOSED_MS = 60000;
-let quotes = {}, marketState = "", lastLive = 0, liveBusy = false;
+let quotes = {}, marketState = "", lastLive = 0, liveBusy = false, lastMoves = null;
 function liveTickers() {
   const t = new Set(["SPY"]);
   document.querySelectorAll(".wrow").forEach(r => t.add(r.dataset.t));
@@ -459,11 +470,18 @@ async function refreshLive(force = false) {
   try {
     const r = await api(`/api/quotes?tickers=${encodeURIComponent(liveTickers().join(","))}`);
     marketState = r.market; lastLive = Date.now();
+    let up = 0, down = 0, same = 0;
     for (const [t, q] of Object.entries(r.quotes)) if (q.price != null) {
-      const old = quotes[t]?.price; quotes[t] = { ...q, moved: old == null ? 0 : Math.sign(q.price - old) };
+      const old = quotes[t]?.price; const mv = old == null ? 0 : Math.sign(q.price - old);
+      quotes[t] = { ...q, moved: mv };
+      if (old != null) { if (mv > 0) up++; else if (mv < 0) down++; else same++; }
     }
+    lastMoves = { up, down, same, first: up + down + same === 0 };
     applyQuotes();
-  } catch (e) { $("#liveChip").innerHTML = `<span class="live-dot"></span><span class="neg">live prices unavailable</span>`; }
+  } catch (e) {
+    lastLive = Date.now();  // wait a full interval before retrying instead of hammering the server
+    $("#liveChip").innerHTML = `<span class="live-dot"></span><span class="neg">live prices unavailable</span>`;
+  }
   finally { liveBusy = false; }
 }
 function flash(el, moved) {
@@ -498,7 +516,23 @@ function applyQuotes() {
 }
 $("#liveOn").onchange = () => { store.set("ta.live", $("#liveOn").checked ? "1" : "0"); applyQuotes(); refreshLive(true); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(true); });
-setInterval(refreshLive, LIVE_MS);
+
+// one clock drives both the countdown and the refresh, so the number on screen is always accurate
+function tickCountdown() {
+  const on = $("#liveOn").checked, ring = $("#ringFg"), full = 56.5;
+  if (!on) { $("#cdText").textContent = "paused"; $("#cdMoves").textContent = ""; ring.style.strokeDashoffset = full; return; }
+  if (document.hidden) return;
+  if (liveBusy) { $("#cdText").textContent = "updating…"; ring.style.strokeDashoffset = 0; return; }
+  const period = marketState === "closed" ? CLOSED_MS : LIVE_MS;
+  const left = lastLive ? Math.max(0, Math.ceil((lastLive + period - Date.now()) / 1000)) : 0;
+  if (left === 0) { refreshLive(true); return; }
+  $("#cdText").textContent = lastLive ? `next update in ${left}s` : "starting…";
+  ring.style.strokeDashoffset = lastLive ? full * (1 - left / (period / 1000)) : 0;
+  const m = lastMoves;
+  $("#cdMoves").innerHTML = !m ? "" : m.first ? "· first prices loaded"
+    : `· last update: <b class="pos">▲${m.up}</b> <b class="neg">▼${m.down}</b> <span>=${m.same}</span>`;
+}
+setInterval(tickCountdown, 1000);
 
 // ---- init ----
 (async () => {
