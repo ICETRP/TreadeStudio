@@ -139,49 +139,98 @@ def _simulate(d: pd.DataFrame, i: int, sig: dict) -> tuple[float, int, int] | No
     return (c[last] - fill) / risk, last - start + 1, last
 
 
-def scan_segment(frames, seg: str, seg_df: pd.DataFrame, backtest: dict) -> list[dict]:
+def vol_band(rel_vol: float) -> str:
+    return "low" if rel_vol < 1.0 else "normal" if rel_vol < 1.5 else "high"
+
+
+def risk_band(risk_pct: float) -> str:
+    return "tight" if risk_pct <= 3 else "normal" if risk_pct <= 6 else "wide"
+
+
+def scan_segment(frames, seg: str, seg_df: pd.DataFrame, trades: list, mkt_up: pd.Series) -> list[dict]:
+    """Live setups on the latest bar + every past signal simulated, tagged with the conditions it fired in."""
     tickers = [t for t in seg_df["ticker"] if t in frames and len(frames[t]) >= 210]
     if not tickers:
         return []
     ranks = _rs_ranks(frames, tickers)
     meta = seg_df.set_index("ticker")
+    today_up = bool(mkt_up.iloc[-1]) if len(mkt_up) else True
     setups = []
     for t in tickers:
         d = frames[t]
         rs_series = ranks[t].reindex(d.index).fillna(0.5)
+        up = mkt_up.reindex(d.index).ffill().fillna(True).astype(bool).values
         rows = list(d.itertuples())
         for name, check in strategies.CHECKS.items():
-            # live signal on the latest bar
             sig = check(rows[-1], float(rs_series.iloc[-1]), seg)
             if sig:
                 m = meta.loc[t]
                 setups.append({"ticker": t, "name": m["name"], "sector": m["sector"], "segment": seg,
-                               "market_cap": float(m["market_cap"]), **sig})
+                               "market_cap": float(m["market_cap"]), **sig,
+                               "cond": {"strategy": name, "segment": seg, "market_up": today_up,
+                                        "volume": vol_band(sig["rel_vol"]), "stop": risk_band(sig["risk_pct"])}})
             # backtest over the past ~year, one open trade at a time per ticker
-            stats = backtest.setdefault(f"{name}|{seg}", [])
             i, end = 200, len(rows) - 4
             while i < end:
                 s = check(rows[i], float(rs_series.iloc[i]), seg)
                 if s:
                     res = _simulate(d, i, s)
                     if res:
-                        stats.append(res[:2])
+                        trades.append({"strategy": name, "segment": seg, "market_up": bool(up[i]),
+                                       "volume": vol_band(s["rel_vol"]), "stop": risk_band(s["risk_pct"]),
+                                       "r": float(res[0]), "days": int(res[1])})
                         i = res[2] + 1
                         continue
                 i += 1
     return setups
 
 
-def _bt_summary(trades: list[tuple[float, int]]) -> dict:
-    if not trades:
+def _bt_summary(r: np.ndarray, days: np.ndarray | None = None) -> dict:
+    if len(r) == 0:
         return {"trades": 0}
-    r = np.array([x[0] for x in trades])
     wins, losses = r[r > 0], r[r <= 0]
-    return {"trades": len(r), "win_rate": round(len(wins) / len(r) * 100), "avg_r": round(float(r.mean()), 2),
-            "avg_win_r": round(float(wins.mean()), 2) if len(wins) else 0,
-            "avg_loss_r": round(float(losses.mean()), 2) if len(losses) else 0,
-            "profit_factor": round(float(wins.sum() / -losses.sum()), 2) if losses.sum() < 0 else None,
-            "avg_days": round(float(np.mean([x[1] for x in trades])), 1)}
+    out = {"trades": int(len(r)), "win_rate": round(len(wins) / len(r) * 100), "avg_r": round(float(r.mean()), 2),
+           "avg_win_r": round(float(wins.mean()), 2) if len(wins) else 0,
+           "avg_loss_r": round(float(losses.mean()), 2) if len(losses) else 0,
+           "profit_factor": round(float(wins.sum() / -losses.sum()), 2) if losses.sum() < 0 else None,
+           "hit_t2": round(float((r >= strategies.T2_R - 0.01).mean() * 100))}
+    if days is not None:
+        out["avg_days"] = round(float(days.mean()), 1)
+    return out
+
+
+# Most specific match first; fall back to broader groups until there are enough past trades to be meaningful.
+ODDS_LEVELS = [
+    (("strategy", "segment", "market_up", "volume", "stop"), "same strategy, segment, market, volume and stop size"),
+    (("strategy", "segment", "market_up", "volume"), "same strategy, segment, market and volume"),
+    (("strategy", "segment", "market_up"), "same strategy, segment and market condition"),
+    (("strategy", "segment"), "same strategy and segment"),
+]
+MIN_SIMILAR = 30
+
+
+def grade(odds: dict) -> str:
+    """A = clearly positive history, B = positive, C = break-even, D = lost money, ? = too few trades."""
+    if odds.get("trades", 0) < 20:
+        return "?"
+    r = odds["avg_r"]
+    return "A" if r >= 0.15 else "B" if r >= 0.07 else "C" if r >= 0 else "D"
+
+
+def attach_odds(setups: list[dict], tdf: pd.DataFrame) -> None:
+    for s in setups:
+        c = s.pop("cond")
+        odds = {"trades": 0}
+        for keys, label in ODDS_LEVELS:
+            m = tdf
+            for k in keys:
+                m = m[m[k] == c[k]]
+            if len(m) >= MIN_SIMILAR or keys == ODDS_LEVELS[-1][0]:
+                odds = {**_bt_summary(m["r"].to_numpy()), "matched_on": label}
+                break
+        s["conditions"] = {"market_up": c["market_up"], "volume": c["volume"], "stop": c["stop"]}
+        s["odds"] = odds
+        s["grade"] = grade(odds)
 
 
 # ---------------- orchestration ----------------
@@ -199,19 +248,31 @@ def _run(force: bool):
         spy = frames.get("SPY")
         bench21 = float(spy["ret21"].iloc[-1]) if spy is not None else None
 
-        pulse, setups, bt_raw = {}, [], {}
+        mkt_up = (spy["Close"] > spy["sma50"]) if spy is not None else pd.Series(dtype=bool)
+        pulse, setups, trades = {}, [], []
         for i, seg in enumerate(data.SEGMENTS):
             _step(f"Scanning {data.SEGMENT_LABELS[seg]} for trend, setups and backtest", 60 + i * 9)
             pulse[seg] = segment_pulse(frames, segs[seg], bench21)
-            setups += scan_segment(frames, seg, segs[seg], bt_raw)
+            setups += scan_segment(frames, seg, segs[seg], trades, mkt_up)
 
-        _step("Saving results", 97)
-        setups.sort(key=lambda s: s["score"], reverse=True)
+        _step("Calculating historical odds", 96)
+        tdf = pd.DataFrame(trades)
+        attach_odds(setups, tdf)
+        order = {"A": 0, "B": 1, "C": 2, "?": 3, "D": 4}
+        setups.sort(key=lambda s: (order[s["grade"]], -s["odds"].get("avg_r", -9), -s["score"]))
+        backtest = {f"{k[0]}|{k[1]}": _bt_summary(g["r"].to_numpy(), g["days"].to_numpy())
+                    for k, g in tdf.groupby(["strategy", "segment"])}
+        by_market = {("up" if k else "down"): _bt_summary(g["r"].to_numpy())
+                     for k, g in tdf.groupby("market_up")}
+        by_volume = {k: _bt_summary(g["r"].to_numpy()) for k, g in tdf.groupby("volume")}
+        by_stop = {k: _bt_summary(g["r"].to_numpy()) for k, g in tdf.groupby("stop")}
+        _step("Saving results", 98)
         last_bar = spy.index[-1].strftime("%Y-%m-%d") if spy is not None else None
         result = {
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "data_as_of": last_bar,
             "regime": market_regime(frames), "pulse": pulse, "setups": setups,
-            "backtest": {k: _bt_summary(v) for k, v in bt_raw.items()},
+            "backtest": backtest,
+            "edge_factors": {"market": by_market, "volume": by_volume, "stop": by_stop, "all": _bt_summary(tdf["r"].to_numpy())},
             "strategies": strategies.STRATEGIES, "segments": data.SEGMENT_LABELS,
             "universe_size": len(uni), "scanned": sum(len(s) for s in segs.values()),
         }

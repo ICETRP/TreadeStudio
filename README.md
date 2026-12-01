@@ -29,6 +29,15 @@ The most liquid 150/150/150/100 are scanned (change with `SCAN_*` in `.env`).
 **Strategies:** Breakout (50-day high after a squeeze or on volume), Pullback to trend (dip to 21-EMA in a stacked
 uptrend), Momentum leader (top-15% relative strength near 52-week highs). Rules are shown in the Backtest tab.
 
+**Grades & historical odds (how to pick):** every past signal of the last ~12 months is simulated and tagged with
+its conditions: strategy, segment, market (SPY above/below 50-day avg), volume (<1x, 1–1.5x, >1.5x) and stop size
+(≤3%, 3–6%, >6%). Each live setup gets the win %, average R and % reaching Target 2 of the most similar past
+setups (at least 30 trades; broader groups are used when there are fewer). Grade: **A** avg ≥ +0.15R,
+**B** ≥ +0.07R, **C** ≥ 0, **D** lost money, **?** too few trades. Setups are sorted by these odds and the Setups tab
+shows A–B by default. Confidence: low < 50 similar trades, medium < 100, high ≥ 100.
+What mattered most in testing: market above its 50-day average and above-average volume; the old "score" did not
+separate winners from losers, so it is no longer used for ranking.
+
 **Exit signals (Watchlist):** stop hit, close below 50-day avg (exit) / 20-day avg (tighten), 1.5R and 3R reached,
 RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop that never goes below breakeven after 1.5R.
 

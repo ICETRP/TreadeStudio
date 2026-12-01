@@ -66,6 +66,17 @@
   .ai { white-space: normal; background: var(--bg); border-radius: 8px; padding: 12px 14px; line-height: 1.55; }
   .ai h4 { margin: 10px 0 4px; font-size: 13px; } .ai ul { margin: 4px 0; padding-left: 20px; } .ai p { margin: 6px 0; }
   .note { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .grade { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; font-weight: 800; font-size: 15px; }
+  .grade.A { background: var(--up); color: #fff; } .grade.B { background: var(--up-soft); color: var(--up); }
+  .grade.C { background: var(--warn-soft); color: var(--warn); } .grade.D { background: var(--down-soft); color: var(--down); }
+  .grade.Q { background: var(--neutral-soft); color: var(--muted); }
+  .banner { border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
+  .banner.bad { background: var(--down-soft); color: var(--down); border: 1px solid var(--down); }
+  .banner.good { background: var(--up-soft); color: var(--up); border: 1px solid var(--up); }
+  .verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .vbox { background: var(--bg); border-radius: 8px; padding: 12px; }
+  .vbox .big { font-size: 26px; font-weight: 700; }
+  .odds b { font-variant-numeric: tabular-nums; } .odds div { font-size: 11px; color: var(--muted); }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -95,8 +106,14 @@
     <span id="scanState" class="row" hidden><span class="progress"><i id="scanBar" style="width:0"></i></span><span id="scanStep" class="muted"></span></span>
   </div>
 
+  <div id="banner"></div>
+
   <!-- MARKET PULSE -->
   <section id="v-pulse">
+    <div class="card" id="verdictCard" hidden>
+      <h2>Today's verdict</h2>
+      <div class="verdict" id="verdict"></div>
+    </div>
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">AI market brief</h2>
@@ -113,7 +130,7 @@
       <div class="row" style="align-items:flex-end">
         <label class="f">Segment<select id="fSeg"><option value="">All</option></select></label>
         <label class="f">Strategy<select id="fStrat"><option value="">All</option></select></label>
-        <label class="f">Min score<input id="fScore" type="number" value="60" min="0" max="100" style="width:80px"></label>
+        <label class="f">Show<select id="fGrade"><option value="AB">Best odds only (A–B)</option><option value="A">A only</option><option value="ABC">A–C (break-even or better)</option><option value="">All, incl. D (lost money)</option></select></label>
         <label class="f">Status<select id="fStatus"><option value="">Any</option><option>Triggered today</option><option>Buy above</option></select></label>
         <label class="f">Account ($)<input id="acct" type="number" min="100" step="100" style="width:110px"></label>
         <label class="f">Risk per trade (%)<input id="risk" type="number" min="0.1" max="5" step="0.1" style="width:90px"></label>
@@ -228,7 +245,7 @@ async function loadScan() {
   $("#asOf").textContent = `Data as of close ${r.data_as_of} · scanned ${r.scanned} of ${r.universe_size.toLocaleString()} US stocks · ${new Date(r.generated_at).toLocaleString()}`;
   const g = r.regime;
   $("#regime").innerHTML = `<span class="chip ${esc(g.label)}">Market: ${esc(g.label)}</span> <span class="muted">SPY ${fmt(g.spy)} (${g.spy_ret21 > 0 ? "+" : ""}${fmt(g.spy_ret21, 1)}% 1M) · ${g.spy_above50 ? "above" : "below"} 50d · ${g.spy_above200 ? "above" : "below"} 200d · VIX ${fmt(g.vix, 1)}</span>`;
-  renderPulse(); fillFilters(); renderSetups(); renderBacktest();
+  renderBanner(); renderVerdict(); renderPulse(); fillFilters(); renderSetups(); renderBacktest();
 }
 
 // ---- pulse ----
@@ -274,7 +291,7 @@ function fillFilters() {
   $("#fSeg").innerHTML = `<option value="">All</option>` + Object.entries(scan.segments).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#fStrat").innerHTML = `<option value="">All</option>` + Object.entries(scan.strategies).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join("");
 }
-["fSeg", "fStrat", "fScore", "fStatus", "acct", "risk"].forEach(id => $("#" + id).addEventListener("input", () => {
+["fSeg", "fStrat", "fGrade", "fStatus", "acct", "risk"].forEach(id => $("#" + id).addEventListener("input", () => {
   if (id === "acct" || id === "risk") store.set("ta." + id, $("#" + id).value);
   renderSetups();
 }));
@@ -284,29 +301,76 @@ function btCell(key) {
   const cls = b.profit_factor >= 1.2 && b.avg_r >= 0.1 ? "up" : b.profit_factor >= 1.0 ? "warn" : "down";
   return `<span class="chip ${cls}" title="${b.trades} trades · avg ${b.avg_r}R · avg win ${b.avg_win_r}R / loss ${b.avg_loss_r}R">${b.win_rate}% win · PF ${b.profit_factor ?? "–"}</span>`;
 }
+const GRADE_TEXT = {
+  A: "A: similar setups clearly made money (avg ≥ +0.15R per trade)",
+  B: "B: similar setups made money (avg +0.07 to +0.15R)",
+  C: "C: roughly break-even history (0 to +0.07R)",
+  D: "D: similar setups LOST money on average — avoid",
+  "?": "Not enough similar past trades to judge",
+};
+const gradeText = g => GRADE_TEXT[g] || "";
+function confidence(n) { return n >= 100 ? "high" : n >= 50 ? "medium" : "low"; }
+function oddsCell(s) {
+  const o = s.odds || {};
+  if (!o.trades) return `<span class="muted">no history</span>`;
+  const r = o.avg_r;
+  return `<div class="odds"><b>${o.win_rate}% win</b> · <b class="${r >= 0 ? "pos" : "neg"}">${r > 0 ? "+" : ""}${fmt(r, 2)}R</b> avg · ${o.hit_t2}% hit T2
+    <div title="Matched on: ${esc(o.matched_on)}">${o.trades} similar trades · ${confidence(o.trades)} confidence</div></div>`;
+}
+function renderBanner() {
+  const g = scan.regime, f = scan.edge_factors?.market || {};
+  const down = f.down, up = f.up;
+  if (!g.spy_above50 && down?.trades) {
+    $("#banner").innerHTML = `<div class="banner bad">⚠ <b>Market is below its 50-day average.</b> In the past year, setups taken in this condition
+      averaged <b>${fmt(down.avg_r, 2)}R</b> (${down.win_rate}% win, ${down.trades} trades) vs <b>+${fmt(up?.avg_r, 2)}R</b> when the market was above it.
+      Trade smaller, be very selective, or wait for SPY to close back above its 50-day average.</div>`;
+  } else if (g.spy_above50 && up?.trades) {
+    $("#banner").innerHTML = `<div class="banner good">✓ <b>Market is above its 50-day average</b>, the condition where setups did best historically
+      (${up.win_rate}% win, +${fmt(up.avg_r, 2)}R avg over ${up.trades} trades).</div>`;
+  } else $("#banner").innerHTML = "";
+}
+function renderVerdict() {
+  const cnt = g => scan.setups.filter(s => s.grade === g).length;
+  const best = scan.setups.filter(s => s.grade === "A" || s.grade === "B").slice(0, 5);
+  const f = scan.edge_factors || {};
+  const hv = f.volume?.high, lv = f.volume?.low;
+  $("#verdictCard").hidden = false;
+  $("#verdict").innerHTML = `
+    <div class="vbox"><div class="muted">Setups worth a look (A–B)</div><div class="big ${cnt("A") + cnt("B") ? "pos" : "neg"}">${cnt("A") + cnt("B")}</div>
+      <div class="muted">${cnt("A")} A · ${cnt("B")} B · ${cnt("C")} C · <span class="neg">${cnt("D")} D (avoid)</span></div></div>
+    <div class="vbox"><div class="muted">Best odds today</div>${best.length ? best.map(s => `<div><span class="grade ${s.grade}" style="width:22px;height:22px;font-size:12px">${s.grade}</span> <b>${esc(s.ticker)}</b> <span class="muted">${esc(scan.strategies[s.strategy].label)} · ${s.odds.win_rate}% · ${s.odds.avg_r > 0 ? "+" : ""}${fmt(s.odds.avg_r, 2)}R</span></div>`).join("") : `<div class="neg">None. Waiting is a position too.</div>`}</div>
+    <div class="vbox"><div class="muted">What mattered most (past year)</div>
+      <div>Market above 50d: <b class="pos">+${fmt(f.market?.up?.avg_r, 2)}R</b> vs below: <b class="neg">${fmt(f.market?.down?.avg_r, 2)}R</b></div>
+      <div>Volume &gt; 1.5×: <b class="pos">+${fmt(hv?.avg_r, 2)}R</b> vs &lt; 1×: <b>${fmt(lv?.avg_r, 2)}R</b></div>
+      <div class="muted" style="font-size:12px;margin-top:4px">Avg R = average profit per trade in units of the amount risked.</div></div>`;
+}
 function renderSetups() {
   if (!scan) { $("#setupTbl").innerHTML = `<tr><td class="empty">Run a scan first.</td></tr>`; return; }
-  const seg = $("#fSeg").value, st = $("#fStrat").value, min = +$("#fScore").value || 0, status = $("#fStatus").value;
+  const seg = $("#fSeg").value, st = $("#fStrat").value, grades = $("#fGrade").value, status = $("#fStatus").value;
   const acct = +$("#acct").value || 0, riskPct = +$("#risk").value || 0;
-  const rows = scan.setups.filter(s => (!seg || s.segment === seg) && (!st || s.strategy === st) && s.score >= min && (!status || s.status === status));
-  $("#setupCount").textContent = `${rows.length} setups`;
-  $("#setupTbl").innerHTML = `<thead><tr><th>Ticker</th><th>Segment</th><th>Strategy</th><th class="num">Score</th><th>Status</th><th class="num">Price</th>
-    <th class="num">Entry</th><th class="num">Stop-loss</th><th class="num">Target 1</th><th class="num">Target 2</th><th class="num">Shares</th><th class="num">Position</th><th>Backtest (this strategy &amp; segment)</th></tr></thead>
+  const rows = scan.setups.filter(s => (!seg || s.segment === seg) && (!st || s.strategy === st) && (!grades || grades.includes(s.grade)) && (!status || s.status === status));
+  $("#setupCount").textContent = `${rows.length} of ${scan.setups.length} setups · sorted by historical odds`;
+  if (!rows.length) {
+    $("#setupTbl").innerHTML = `<tr><td class="empty">No setups with these odds today.${grades ? ` That is a valid answer: in weak markets the best trade is often no trade. Choose “All” under Show to see everything.` : ""}</td></tr>`;
+    return;
+  }
+  $("#setupTbl").innerHTML = `<thead><tr><th>Grade</th><th>Ticker</th><th>Historical odds (similar setups)</th><th>Strategy · segment</th><th>Status</th><th class="num">Price</th>
+    <th class="num">Entry</th><th class="num">Stop-loss</th><th class="num">Target 1</th><th class="num">Target 2</th><th class="num">Shares</th><th class="num">Position</th></tr></thead>
     <tbody>${rows.map((s, i) => {
       const riskPer = s.entry - s.stop;
       let sh = riskPer > 0 ? Math.floor(acct * riskPct / 100 / riskPer) : 0;
       sh = Math.min(sh, Math.floor(acct / s.entry));
       return `<tr>
+        <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
         <td class="tick"><b>${esc(s.ticker)}</b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
-        <td>${esc(scan.segments[s.segment])}</td><td>${esc(scan.strategies[s.strategy].label)}</td>
-        <td class="num"><b>${s.score}</b></td>
+        <td>${oddsCell(s)}</td>
+        <td>${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div></td>
         <td><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
         <td class="num">${px(s.price)}</td>
         <td class="num"><b>${px(s.entry)}</b></td>
         <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
         <td class="num pos">${px(s.t1)}</td><td class="num pos">${px(s.t2)}</td>
         <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
-        <td>${btCell(s.strategy + "|" + s.segment)}</td>
       </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>`;
     }).join("")}</tbody>`;
   document.querySelectorAll(".aiBtn").forEach(b => b.onclick = () => {
@@ -323,7 +387,7 @@ function renderSetups() {
     const s = rows[+b.dataset.i];
     const acct = +$("#acct").value || 0, riskPct = +$("#risk").value || 0;
     const sh = Math.min(Math.floor(acct * riskPct / 100 / (s.entry - s.stop)), Math.floor(acct / s.entry));
-    try { await api("/api/watchlist", { method: "POST", body: JSON.stringify({ ticker: s.ticker, entry: s.entry, stop: s.stop, shares: sh || null, note: scan.strategies[s.strategy].label }) });
+    try { await api("/api/watchlist", { method: "POST", body: JSON.stringify({ ticker: s.ticker, entry: s.entry, stop: s.stop, shares: sh || null, note: `${scan.strategies[s.strategy].label} · grade ${s.grade}` }) });
       b.textContent = "✓ Watching"; b.disabled = true; } catch (e) { toast(e.message); }
   });
 }
