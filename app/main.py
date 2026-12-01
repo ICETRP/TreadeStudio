@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from . import ai, config, llm, scanner, strategies
+from . import ai, config, data, llm, scanner, strategies
 
 app = FastAPI(title="Trading Agent")
 
@@ -97,6 +97,19 @@ def scan_status():
 @app.get("/api/scan")
 def scan_result():
     return scanner.latest() or {}
+
+
+# ---- live prices (UI polls every 10 s; server caches ~8 s so many tabs = one Yahoo call) ----
+@app.get("/api/quotes")
+def quotes(tickers: str = ""):
+    wanted = [t for t in (x.strip().upper() for x in tickers.split(",")) if _TICKER.match(t)]
+    if not wanted:
+        return {"market": data.market_state(), "quotes": {}}
+    try:
+        q = data.live_quotes(wanted)
+    except Exception as e:
+        raise HTTPException(502, f"Live prices unavailable: {e}")
+    return {"market": data.market_state(), "quotes": q}
 
 
 # ---- AI ----

@@ -77,6 +77,12 @@
   .vbox { background: var(--bg); border-radius: 8px; padding: 12px; }
   .vbox .big { font-size: 26px; font-weight: 700; }
   .odds b { font-variant-numeric: tabular-nums; } .odds div { font-size: 11px; color: var(--muted); }
+  @keyframes flashUp { from { background: var(--up-soft); } to { background: transparent; } }
+  @keyframes flashDown { from { background: var(--down-soft); } to { background: transparent; } }
+  .flash-up { animation: flashUp 1.6s ease-out; } .flash-down { animation: flashDown 1.6s ease-out; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 4px; }
+  .live-dot.on { background: var(--up); box-shadow: 0 0 0 3px var(--up-soft); }
+  .sub { font-size: 11px; color: var(--muted); }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -94,6 +100,8 @@
     <button data-v="bt">Backtest</button>
   </nav>
   <div class="right">
+    <span id="liveChip" class="muted" style="font-size:12px"></span>
+    <label class="model-pick" title="Refresh prices of the stocks on screen every 10 seconds"><input type="checkbox" id="liveOn" checked> Live prices (10s)</label>
     <label class="model-pick"><span id="llmProvider">AI model</span><select id="modelSelect"><option>Loading…</option></select></label>
     <button class="primary" id="scanBtn">↻ Run scan</button>
   </div>
@@ -245,7 +253,7 @@ async function loadScan() {
   $("#asOf").textContent = `Data as of close ${r.data_as_of} · scanned ${r.scanned} of ${r.universe_size.toLocaleString()} US stocks · ${new Date(r.generated_at).toLocaleString()}`;
   const g = r.regime;
   $("#regime").innerHTML = `<span class="chip ${esc(g.label)}">Market: ${esc(g.label)}</span> <span class="muted">SPY ${fmt(g.spy)} (${g.spy_ret21 > 0 ? "+" : ""}${fmt(g.spy_ret21, 1)}% 1M) · ${g.spy_above50 ? "above" : "below"} 50d · ${g.spy_above200 ? "above" : "below"} 200d · VIX ${fmt(g.vix, 1)}</span>`;
-  renderBanner(); renderVerdict(); renderPulse(); fillFilters(); renderSetups(); renderBacktest();
+  renderBanner(); renderVerdict(); renderPulse(); fillFilters(); renderSetups(); renderBacktest(); refreshLive(true);
 }
 
 // ---- pulse ----
@@ -360,19 +368,20 @@ function renderSetups() {
       const riskPer = s.entry - s.stop;
       let sh = riskPer > 0 ? Math.floor(acct * riskPct / 100 / riskPer) : 0;
       sh = Math.min(sh, Math.floor(acct / s.entry));
-      return `<tr>
+      return `<tr class="srow" data-t="${esc(s.ticker)}" data-entry="${s.entry}" data-stop="${s.stop}">
         <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
         <td class="tick"><b>${esc(s.ticker)}</b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
         <td>${oddsCell(s)}</td>
         <td>${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div></td>
-        <td><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
-        <td class="num">${px(s.price)}</td>
+        <td class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
+        <td class="num lp">${px(s.price)}</td>
         <td class="num"><b>${px(s.entry)}</b></td>
         <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
         <td class="num pos">${px(s.t1)}</td><td class="num pos">${px(s.t2)}</td>
         <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
       </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>`;
     }).join("")}</tbody>`;
+  applyQuotes();
   document.querySelectorAll(".aiBtn").forEach(b => b.onclick = () => {
     const s = rows[+b.dataset.i], tr = $("#ai-" + b.dataset.i);
     if (!tr.hidden && tr.dataset.done) { tr.hidden = true; return; }
@@ -404,15 +413,16 @@ async function loadWatch(check = false) {
   const items = check ? await api("/api/watchlist/check") : await api("/api/watchlist");
   if (!items.length) { $("#watchTbl").innerHTML = `<tr><td class="empty">Nothing tracked yet. Add a position above, or use “+ Watch” on a setup.</td></tr>`; return; }
   $("#watchTbl").innerHTML = `<thead><tr><th>Ticker</th><th class="num">Entry</th><th class="num">Price</th><th class="num">P/L</th><th class="num">R</th><th class="num">Stop</th><th class="num">Suggested stop</th><th>Action</th><th>Signals</th><th></th></tr></thead>
-  <tbody>${items.map((p, i) => `<tr>
+  <tbody>${items.map((p, i) => `<tr class="wrow" data-t="${esc(p.ticker)}" data-entry="${p.entry}" data-stop="${p.stop ?? ""}">
     <td class="tick"><b>${esc(p.ticker)}</b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
-    <td class="num">${px(p.entry)}</td><td class="num">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
-    <td class="num">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
+    <td class="num">${px(p.entry)}</td><td class="num lp">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
+    <td class="num lpnl">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num lr">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
     <td class="num">${px(p.stop)}</td><td class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
     <td>${p.action ? `<span class="chip ${p.action.split(" ")[0]}">${esc(p.action)}</span>` : p.error ? `<span class="neg">${esc(p.error)}</span>` : ""}</td>
     <td style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}</td>
     <td><button class="sm revBtn" data-t="${esc(p.ticker)}" data-i="${i}">✨ AI review</button> <button class="sm delBtn" data-t="${esc(p.ticker)}">✕</button></td>
   </tr><tr id="rev-${i}" hidden><td colspan="10"><div class="ai"></div></td></tr>`).join("")}</tbody>`;
+  applyQuotes();
   document.querySelectorAll(".delBtn").forEach(b => b.onclick = async () => { await api(`/api/watchlist/${b.dataset.t}`, { method: "DELETE" }); loadWatch(); });
   document.querySelectorAll(".revBtn").forEach(b => b.onclick = () => busy(b, "…", async () => {
     const tr = $("#rev-" + b.dataset.i); tr.hidden = false; $(".ai", tr).innerHTML = `<span class="muted">Reviewing…</span>`;
@@ -433,10 +443,68 @@ function renderBacktest() {
     `<p><b>Targets:</b> Target 1 = 1.5× risk (take partial profit, move stop to breakeven), Target 2 = 3× risk. <b>Shares</b> = account × risk% ÷ (entry − stop), capped at the account size.</p>`;
 }
 
+// ---- live prices ----
+const LIVE_MS = 10000, CLOSED_MS = 60000;
+let quotes = {}, marketState = "", lastLive = 0, liveBusy = false;
+function liveTickers() {
+  const t = new Set(["SPY"]);
+  document.querySelectorAll(".wrow").forEach(r => t.add(r.dataset.t));
+  [...document.querySelectorAll(".srow")].slice(0, 60).forEach(r => t.add(r.dataset.t));
+  return [...t];
+}
+async function refreshLive(force = false) {
+  if (!$("#liveOn").checked || document.hidden || liveBusy) return;
+  if (!force && marketState === "closed" && Date.now() - lastLive < CLOSED_MS) return;
+  liveBusy = true;
+  try {
+    const r = await api(`/api/quotes?tickers=${encodeURIComponent(liveTickers().join(","))}`);
+    marketState = r.market; lastLive = Date.now();
+    for (const [t, q] of Object.entries(r.quotes)) if (q.price != null) {
+      const old = quotes[t]?.price; quotes[t] = { ...q, moved: old == null ? 0 : Math.sign(q.price - old) };
+    }
+    applyQuotes();
+  } catch (e) { $("#liveChip").innerHTML = `<span class="live-dot"></span><span class="neg">live prices unavailable</span>`; }
+  finally { liveBusy = false; }
+}
+function flash(el, moved) {
+  if (!moved) return;
+  el.classList.remove("flash-up", "flash-down"); void el.offsetWidth;
+  el.classList.add(moved > 0 ? "flash-up" : "flash-down");
+}
+function applyQuotes() {
+  const spy = quotes.SPY;
+  const label = { "open": "market open", "pre-market": "pre-market", "after-hours": "after-hours", "closed": "market closed" }[marketState] || "";
+  if (spy && $("#liveOn").checked) {
+    $("#liveChip").innerHTML = `<span class="live-dot ${marketState === "closed" ? "" : "on"}"></span><b>SPY ${px(spy.price)}</b> ${pct(spy.change_pct, 2)} · ${label} · last trade ${esc(spy.time.slice(11))} ET`;
+  } else if (!$("#liveOn").checked) $("#liveChip").innerHTML = `<span class="live-dot"></span>live off`;
+  document.querySelectorAll(".srow").forEach(r => {
+    const q = quotes[r.dataset.t]; if (!q) return;
+    const entry = +r.dataset.entry, stop = +r.dataset.stop, cell = $(".lp", r);
+    cell.innerHTML = `${px(q.price)}<div class="sub">${pct(q.change_pct, 2)} today</div>`; flash(cell, q.moved);
+    const st = $(".lst", r);
+    if (q.price <= stop) st.innerHTML = `<span class="chip down">Below stop: skip</span>`;
+    else if (q.price >= entry) st.innerHTML = `<span class="chip up">✓ Entry reached</span><div class="sub">${pct((q.price / entry - 1) * 100, 1)} above</div>`;
+    else st.innerHTML = `<span class="chip">Buy above</span><div class="sub">${fmt((entry / q.price - 1) * 100, 1)}% to go</div>`;
+  });
+  document.querySelectorAll(".wrow").forEach(r => {
+    const q = quotes[r.dataset.t]; if (!q) return;
+    const entry = +r.dataset.entry, stop = r.dataset.stop ? +r.dataset.stop : null, cell = $(".lp", r);
+    const below = stop != null && q.price <= stop;
+    cell.innerHTML = `${px(q.price)}${below ? `<div><span class="chip down">below stop</span></div>` : `<div class="sub">${pct(q.change_pct, 2)} today</div>`}`;
+    flash(cell, q.moved);
+    $(".lpnl", r).innerHTML = pct((q.price / entry - 1) * 100, 2);
+    if (stop != null && entry > stop) $(".lr", r).textContent = fmt((q.price - entry) / (entry - stop), 2) + "R";
+  });
+}
+$("#liveOn").onchange = () => { store.set("ta.live", $("#liveOn").checked ? "1" : "0"); applyQuotes(); refreshLive(true); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(true); });
+setInterval(refreshLive, LIVE_MS);
+
 // ---- init ----
 (async () => {
   settings = await api("/api/settings");
   $("#acct").value = store.get("ta.acct", settings.account); $("#risk").value = store.get("ta.risk", settings.risk_pct);
+  $("#liveOn").checked = store.get("ta.live", "1") === "1";
   loadModels();
   const s = await api("/api/scan/status");
   if (s.state === "running") pollScan(); else await loadScan();

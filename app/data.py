@@ -2,7 +2,7 @@
 import json
 import pickle
 import re
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import requests
@@ -113,3 +113,90 @@ def recent_news(ticker: str, limit: int = 6) -> list[str]:
         if title:
             out.append(title)
     return out
+
+
+# ---------------- live quotes (refreshed by the UI every ~10 s) ----------------
+import threading as _threading
+import time as _time
+from datetime import time as _dtime
+from zoneinfo import ZoneInfo as _ZoneInfo
+
+_NY = _ZoneInfo("America/New_York")
+QUOTE_TTL = 8.0               # seconds a quote is reused, shared by every open browser tab
+MAX_LIVE_TICKERS = 80
+_quotes: dict[str, dict] = {}
+_quote_lock = _threading.Lock()
+
+
+def market_state(now=None) -> str:
+    """US session by New York clock (exchange holidays not included)."""
+    now = now or datetime.now(_NY)
+    if now.weekday() >= 5:
+        return "closed"
+    t = now.time()
+    if _dtime(9, 30) <= t < _dtime(16, 0):
+        return "open"
+    if _dtime(4, 0) <= t < _dtime(9, 30):
+        return "pre-market"
+    if _dtime(16, 0) <= t < _dtime(20, 0):
+        return "after-hours"
+    return "closed"
+
+
+_daily_mem: dict = {"day": None, "closes": {}}
+
+
+def _official_prev_close(ticker: str, before) -> float | None:
+    """Previous official close from today's daily-price cache (the 1-minute bars miss the closing auction)."""
+    day = date.today()
+    if _daily_mem["day"] != day:
+        cache = config.DATA_DIR / f"prices_{day:%Y%m%d}.pkl"
+        frames = pickle.loads(cache.read_bytes()) if cache.exists() else {}
+        _daily_mem.update(day=day, closes={t: f["Close"].iloc[-5:] for t, f in frames.items()})
+    c = _daily_mem["closes"].get(ticker)
+    if c is None:
+        return None
+    c = c[[d.date() < before for d in c.index]]
+    return float(c.iloc[-1]) if len(c) else None
+
+
+def _parse_quote(ticker: str, df: pd.DataFrame) -> dict | None:
+    c = df["Close"].dropna()
+    if c.empty:
+        return None
+    idx = c.index.tz_convert(_NY) if c.index.tz is not None else c.index.tz_localize("UTC").tz_convert(_NY)
+    c.index = idx
+    last_ts = idx[-1]
+    prev_close = _official_prev_close(ticker, last_ts.date())
+    if prev_close is None:  # fall back to the last regular-session minute of the previous day
+        prev = c[(idx.date < last_ts.date()) & (idx.time <= _dtime(16, 0))]
+        prev_close = float(prev.iloc[-1]) if len(prev) else None
+    price = float(c.iloc[-1])
+    return {
+        "price": round(price, 4), "time": last_ts.strftime("%Y-%m-%d %H:%M"),
+        "prev_close": round(prev_close, 4) if prev_close else None,
+        "change_pct": round((price / prev_close - 1) * 100, 2) if prev_close else None,
+        "session": market_state(last_ts.to_pydatetime()),
+    }
+
+
+def live_quotes(tickers: list[str]) -> dict[str, dict]:
+    """Latest 1-minute prices (incl. pre/after-hours) from Yahoo. Free data: may lag a few minutes."""
+    tickers = list(dict.fromkeys(tickers))[:MAX_LIVE_TICKERS]
+    def stale(t):
+        return _time.time() - _quotes.get(t, {}).get("_ts", 0) > QUOTE_TTL
+    if any(stale(t) for t in tickers):
+        with _quote_lock:                      # one Yahoo request at a time; others reuse its result
+            todo = [t for t in tickers if stale(t)]
+            if todo:
+                raw = yf.download(todo, period="2d", interval="1m", prepost=True, group_by="ticker",
+                                  progress=False, threads=True)
+                now = _time.time()
+                for t in todo:
+                    try:
+                        df = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
+                        q = _parse_quote(t, df)
+                    except Exception:
+                        q = None
+                    _quotes[t] = {**(q or {"price": None}), "_ts": now}
+    return {t: {k: v for k, v in _quotes[t].items() if k != "_ts"} for t in tickers if t in _quotes}
