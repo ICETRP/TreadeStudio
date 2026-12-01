@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trading Agent</title>
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <style>
   :root {
     --bg: #f5f7fa; --panel: #ffffff; --text: #18202c; --muted: #657084; --border: #e2e6ec;
@@ -88,6 +89,28 @@
   .ring circle { fill: none; stroke-width: 3; }
   .ring .bg { stroke: var(--neutral-soft); } .ring .fg { stroke: var(--accent); transition: stroke-dashoffset .9s linear; }
   .moves b { font-weight: 700; }
+  .chart-modal { position: fixed; inset: 0; background: rgba(5, 8, 14, .72); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .chart-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; width: min(1400px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 14px 16px; }
+  .chart-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .chart-head h2 { margin: 0; font-size: 20px; }
+  .ranges { display: flex; gap: 4px; flex-wrap: wrap; }
+  .ranges button { padding: 4px 10px; font-size: 12px; }
+  .ranges button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #chartContainer { height: min(560px, 60vh); margin-top: 10px; border-radius: 8px; overflow: hidden; position: relative; }
+  #chartStatus { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; align-items: center; }
+  .legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+  .meta div { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .meta small { display: block; color: var(--muted); font-size: 11px; }
+  .meta b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .verdict-row { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; background: var(--bg); border-radius: 8px; padding: 10px 12px; }
+  .vbadge { font-weight: 800; padding: 6px 12px; border-radius: 8px; }
+  .vbadge.BUY { background: var(--up-soft); color: var(--up); } .vbadge.SELL { background: var(--down-soft); color: var(--down); }
+  .vbadge.HOLD { background: var(--warn-soft); color: var(--warn); }
+  .verdict-row ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  a.tlink { color: inherit; text-decoration: none; border-bottom: 1px dashed var(--muted); cursor: pointer; }
+  a.tlink:hover { color: var(--accent); border-color: var(--accent); }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -191,6 +214,23 @@
 </main>
 <footer>Research tool only: not financial advice, never places trades. Data: Nasdaq screener + Yahoo Finance (end-of-day, may be delayed). Always confirm levels on your broker's live chart.</footer>
 <div id="toast"></div>
+<div class="chart-modal" id="chartModal" hidden>
+  <div class="chart-box" role="dialog" aria-modal="true" aria-labelledby="chartTitle">
+    <div class="chart-head">
+      <div style="flex:1;min-width:240px"><h2 id="chartTitle">–</h2><div class="muted" id="chartSub"></div></div>
+      <div class="ranges" id="chartRanges">
+        <button data-r="1d">1D</button><button data-r="5d">5D</button><button data-r="1m">1M</button><button data-r="3m">3M</button>
+        <button data-r="6m">6M</button><button data-r="1y">1Y</button><button data-r="2y">2Y</button>
+      </div>
+      <button id="chartClose" title="Close (Esc)">✕</button>
+    </div>
+    <div id="chartContainer"><div id="chartStatus">Loading…</div></div>
+    <div class="legend" id="chartLegend"></div>
+    <div class="meta" id="chartMeta"></div>
+    <div class="verdict-row" id="chartVerdict" hidden></div>
+    <div class="muted" style="font-size:11px;margin-top:8px">The projection cone and chart read are mechanical guides drawn from recent trend and volatility, not a forecast or advice.</div>
+  </div>
+</div>
 
 <script>
 const $ = (s, el = document) => el.querySelector(s);
@@ -295,7 +335,7 @@ function renderPulse() {
       <ul class="list">${p.hot_sectors.map(s => `<li><span>${esc(s.sector)} <span class="muted">(${s.n})</span></span><span>${pct(s.ret21)}</span></li>`).join("")}</ul>
       ${p.cold_sectors.length ? `<h3>Weakest sectors</h3><ul class="list">${p.cold_sectors.map(s => `<li><span>${esc(s.sector)} <span class="muted">(${s.n})</span></span><span>${pct(s.ret21)}</span></li>`).join("")}</ul>` : ""}
       <h3>Top movers this week</h3>
-      <ul class="list">${p.movers.map(m => `<li><span title="${esc(m.name)}"><b>${esc(m.ticker)}</b></span><span>${pct(m.ret5)} <span class="muted">${fmt(m.rel_vol, 1)}x vol</span></span></li>`).join("")}</ul>
+      <ul class="list">${p.movers.map(m => `<li><span title="${esc(m.name)}"><b><a class="tlink" data-chart="${esc(m.ticker)}">${esc(m.ticker)}</a></b></span><span>${pct(m.ret5)} <span class="muted">${fmt(m.rel_vol, 1)}x vol</span></span></li>`).join("")}</ul>
     </div>`).join("");
 }
 $("#briefBtn").onclick = e => busy(e.target, "Writing…", async () => {
@@ -381,7 +421,7 @@ function renderSetups() {
       sh = Math.min(sh, Math.floor(acct / s.entry));
       return `<tr class="srow" data-t="${esc(s.ticker)}" data-entry="${s.entry}" data-stop="${s.stop}">
         <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
-        <td class="tick"><b>${esc(s.ticker)}</b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
+        <td class="tick"><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
         <td>${oddsCell(s)}</td>
         <td>${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div></td>
         <td class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
@@ -425,7 +465,7 @@ async function loadWatch(check = false) {
   if (!items.length) { $("#watchTbl").innerHTML = `<tr><td class="empty">Nothing tracked yet. Add a position above, or use “+ Watch” on a setup.</td></tr>`; return; }
   $("#watchTbl").innerHTML = `<thead><tr><th>Ticker</th><th class="num">Entry</th><th class="num">Price</th><th class="num">P/L</th><th class="num">R</th><th class="num">Stop</th><th class="num">Suggested stop</th><th>Action</th><th>Signals</th><th></th></tr></thead>
   <tbody>${items.map((p, i) => `<tr class="wrow" data-t="${esc(p.ticker)}" data-entry="${p.entry}" data-stop="${p.stop ?? ""}">
-    <td class="tick"><b>${esc(p.ticker)}</b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
+    <td class="tick"><b><a class="tlink" data-chart="${esc(p.ticker)}" title="Open chart">${esc(p.ticker)}</a></b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
     <td class="num">${px(p.entry)}</td><td class="num lp">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
     <td class="num lpnl">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num lr">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
     <td class="num">${px(p.stop)}</td><td class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
@@ -459,6 +499,7 @@ const LIVE_MS = 10000, CLOSED_MS = 60000;
 let quotes = {}, marketState = "", lastLive = 0, liveBusy = false, lastMoves = null;
 function liveTickers() {
   const t = new Set(["SPY"]);
+  if (chartState?.ticker) t.add(chartState.ticker);
   document.querySelectorAll(".wrow").forEach(r => t.add(r.dataset.t));
   [...document.querySelectorAll(".srow")].slice(0, 60).forEach(r => t.add(r.dataset.t));
   return [...t];
@@ -490,6 +531,7 @@ function flash(el, moved) {
   el.classList.add(moved > 0 ? "flash-up" : "flash-down");
 }
 function applyQuotes() {
+  updateChartLive();
   const spy = quotes.SPY;
   const label = { "open": "market open", "pre-market": "pre-market", "after-hours": "after-hours", "closed": "market closed" }[marketState] || "";
   if (spy && $("#liveOn").checked) {
@@ -533,6 +575,120 @@ function tickCountdown() {
     : `· last update: <b class="pos">▲${m.up}</b> <b class="neg">▼${m.down}</b> <span>=${m.same}</span>`;
 }
 setInterval(tickCountdown, 1000);
+
+// ---- chart window (same look as Claude_Algo: candles, EMA20/50, Bollinger, Fib, SL/TP, projection) ----
+let chartState = null;
+const PROJ = "#e8b23e";
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-chart]");
+  if (el) { e.preventDefault(); openChart(el.dataset.chart); }
+});
+$("#chartClose").onclick = closeChart;
+$("#chartModal").addEventListener("click", e => { if (e.target.id === "chartModal") closeChart(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#chartModal").hidden) closeChart(); });
+document.querySelectorAll("#chartRanges button").forEach(b => b.onclick = () => {
+  store.set("ta.range", b.dataset.r); if (chartState) loadChart(chartState.ticker, b.dataset.r);
+});
+function openChart(ticker) {
+  $("#chartModal").hidden = false; document.body.style.overflow = "hidden";
+  loadChart(ticker, store.get("ta.range", "1y"));
+}
+function closeChart() {
+  $("#chartModal").hidden = true; document.body.style.overflow = "";
+  if (chartState?.chart) chartState.chart.remove();
+  chartState?.ro?.disconnect(); chartState = null;
+}
+async function loadChart(ticker, range) {
+  document.querySelectorAll("#chartRanges button").forEach(b => b.classList.toggle("active", b.dataset.r === range));
+  if (chartState?.chart) { chartState.chart.remove(); chartState.ro?.disconnect(); }
+  chartState = { ticker, range };
+  $("#chartTitle").textContent = ticker; $("#chartSub").textContent = `Loading ${range.toUpperCase()}…`;
+  $("#chartLegend").innerHTML = $("#chartMeta").innerHTML = ""; $("#chartVerdict").hidden = true;
+  const box = $("#chartContainer"); box.innerHTML = `<div id="chartStatus">Loading chart…</div>`;
+  try {
+    if (typeof LightweightCharts === "undefined") throw new Error("Chart library failed to load.");
+    const d = await api(`/api/chart/${encodeURIComponent(ticker)}?range=${range}`);
+    if (chartState?.ticker !== ticker || chartState?.range !== range) return;  // user switched meanwhile
+    renderChart(d);
+    refreshLive(true);
+  } catch (e) { box.innerHTML = `<div id="chartStatus" class="neg">Could not load chart: ${esc(e.message)}</div>`; }
+}
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function renderChart(d) {
+  const box = $("#chartContainer"); box.innerHTML = "";
+  const LS = LightweightCharts.LineStyle;
+  const chart = LightweightCharts.createChart(box, {
+    layout: { background: { color: cssVar("--panel") }, textColor: cssVar("--muted") },
+    grid: { vertLines: { color: cssVar("--border") }, horzLines: { color: cssVar("--border") } },
+    rightPriceScale: { borderColor: cssVar("--border") },
+    timeScale: { borderColor: cssVar("--border"), timeVisible: d.intraday, secondsVisible: false, rightOffset: 4 },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    width: box.clientWidth, height: box.clientHeight,
+  });
+  const candles = chart.addCandlestickSeries({ upColor: "#22c58b", downColor: "#ef5a6f", borderVisible: false, wickUpColor: "#22c58b", wickDownColor: "#ef5a6f" });
+  candles.setData(d.candles);
+  const vol = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol" });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+  vol.setData(d.candles.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? "rgba(34,197,139,.45)" : "rgba(239,90,111,.45)" })));
+  chart.addLineSeries({ color: "#4f8cff", lineWidth: 2, title: "EMA20", priceLineVisible: false, lastValueVisible: false }).setData(d.ema20);
+  chart.addLineSeries({ color: "#e8b23e", lineWidth: 2, title: "EMA50", priceLineVisible: false, lastValueVisible: false }).setData(d.ema50);
+  if (d.sma200.length) chart.addLineSeries({ color: "#c05cf0", lineWidth: 2, title: "SMA200", priceLineVisible: false, lastValueVisible: false }).setData(d.sma200);
+  const bb = { color: "rgba(150,130,230,.45)", lineWidth: 1, priceLineVisible: false, lastValueVisible: false };
+  chart.addLineSeries({ ...bb }).setData(d.bb_upper); chart.addLineSeries({ ...bb }).setData(d.bb_lower);
+
+  const line = (price, color, title, width = 1, style = LS.Dashed) => price != null && candles.createPriceLine({ price, color, lineWidth: width, lineStyle: style, axisLabelVisible: true, title });
+  d.fib_levels.forEach(f => line(f.price, f.level === 0.5 ? "#e8b23e" : "#8aa0d6", `fib ${Math.round(f.level * 100)}%`, 1, LS.Dotted));
+  line(d.resistance, "#e8b23e", "Resistance");
+  const st = d.setup, pos = d.position;
+  if (st) { line(st.entry, "#4f8cff", "Entry", 2); line(st.stop, "#ef5a6f", "Stop", 2); line(st.t1, "#22c58b", "T1", 1); line(st.t2, "#22c58b", "T2", 2); }
+  if (pos) { line(pos.entry, "#e6ebf5", "My entry", 2, LS.Solid); if (pos.stop) line(pos.stop, "#ef5a6f", "My stop", 2); }
+
+  const last = d.candles[d.candles.length - 1], anchor = { time: last.time, value: last.close };
+  const pj = { lineWidth: 1, lineStyle: LS.Dotted, color: "rgba(232,178,62,.55)", priceLineVisible: false, lastValueVisible: false };
+  chart.addLineSeries({ color: PROJ, lineWidth: 2, lineStyle: LS.Dashed, title: "Projected", priceLineVisible: false, lastValueVisible: false })
+    .setData([anchor, ...d.projection.map(p => ({ time: p.time, value: p.mid }))]);
+  chart.addLineSeries(pj).setData([anchor, ...d.projection.map(p => ({ time: p.time, value: p.upper }))]);
+  chart.addLineSeries({ ...pj }).setData([anchor, ...d.projection.map(p => ({ time: p.time, value: p.lower }))]);
+  chart.timeScale().fitContent();
+  const ro = new ResizeObserver(() => chart.applyOptions({ width: box.clientWidth, height: box.clientHeight })); ro.observe(box);
+  Object.assign(chartState, { chart, candles, vol, ro, data: d, lastBar: { ...last } });
+
+  const pr = d.projection[d.projection.length - 1];
+  const up = (pr.upper / d.last_close - 1) * 100, dn = (pr.lower / d.last_close - 1) * 100;
+  $("#chartTitle").innerHTML = `${esc(d.ticker)} <span id="chartPx">${px(d.last_close)}</span> ${st ? `<span class="grade ${st.grade === "?" ? "Q" : st.grade}" style="width:26px;height:26px;font-size:13px;vertical-align:middle">${st.grade}</span>` : ""}`;
+  $("#chartSub").innerHTML = `${st ? esc(st.name) + " · " : ""}${d.range.toUpperCase()} ${pct(d.range_change_pct)} · range ${px(d.range_low)}–${px(d.range_high)} · ${d.intraday ? "next 20 bars" : "1-month"} projected ${fmt(dn, 1)}% / +${fmt(up, 1)}%`;
+  $("#chartLegend").innerHTML = `
+    <span><i style="background:#4f8cff"></i>EMA20</span><span><i style="background:#e8b23e"></i>EMA50</span>
+    ${d.sma200.length ? `<span><i style="background:#c05cf0"></i>SMA200</span>` : ""}
+    <span><i style="background:rgba(150,130,230,.8)"></i>Bollinger (20, 2σ)</span><span><i style="background:#8aa0d6"></i>Fib 38/50/62%</span>
+    <span><i style="background:${PROJ}"></i>Projection</span>
+    ${st ? `<span class="chip">Setup: ${esc(st.strategy_label)} · ${esc(st.status)}</span>` : `<span class="muted">No setup for this stock in today's scan</span>`}
+    ${pos ? `<span class="chip">In your watchlist</span>` : ""}`;
+  const o = st?.odds || {};
+  $("#chartMeta").innerHTML = (st ? `
+    <div><small>Entry (buy above)</small><b style="color:#4f8cff">${px(st.entry)}</b></div>
+    <div><small>Stop-loss</small><b class="neg">${px(st.stop)}</b> <span class="muted">-${fmt(st.risk_pct, 1)}%</span></div>
+    <div><small>Target 1 / Target 2</small><b class="pos">${px(st.t1)} / ${px(st.t2)}</b></div>
+    <div><small>Historical odds</small><b>${o.trades ? `${o.win_rate}% win · ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R` : "–"}</b> <span class="muted">${o.trades || 0} trades</span></div>` : "") + `
+    ${pos ? `<div><small>My entry / stop</small><b>${px(pos.entry)} / ${pos.stop ? px(pos.stop) : "auto"}</b></div>` : ""}
+    <div><small>ATR (14), daily move</small><b>${px(d.atr)}</b> <span class="muted">${fmt(d.atr / d.last_close * 100, 1)}%</span></div>
+    <div><small>Resistance (50-bar high)</small><b>${px(d.resistance)}</b></div>`;
+  const v = d.verdict;
+  $("#chartVerdict").hidden = false;
+  $("#chartVerdict").innerHTML = `<span class="vbadge ${v.action}">${v.action}</span><div><b>Chart read</b> <span class="muted">(mechanical, from the indicators above)</span><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
+  applyQuotes();
+}
+// keep the last candle moving with the 10-second live prices (daily ranges)
+function updateChartLive() {
+  const cs = chartState; if (!cs?.candles || cs.data.intraday) return;
+  const q = quotes[cs.ticker]; if (!q?.price) return;
+  const day = q.time.slice(0, 10), bar = cs.lastBar;
+  if (day === bar.time) Object.assign(bar, { close: q.price, high: Math.max(bar.high, q.price), low: Math.min(bar.low, q.price) });
+  else if (day > bar.time && q.session !== "pre-market") Object.assign(bar, { time: day, open: q.price, high: q.price, low: q.price, close: q.price, volume: 0 });
+  else { const el = $("#chartPx"); if (el) el.innerHTML = `${px(q.price)} <span class="sub">${q.session} ${pct(q.change_pct, 2)}</span>`; return; }
+  cs.candles.update({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+  const el = $("#chartPx"); if (el) el.innerHTML = `${px(q.price)} <span class="sub">live ${pct(q.change_pct, 2)}</span>`;
+}
 
 // ---- init ----
 (async () => {

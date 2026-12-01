@@ -7,11 +7,13 @@ import threading
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, config, data, llm, scanner, strategies
+from . import ai, charts, config, data, llm, scanner, strategies
 
 app = FastAPI(title="Trading Agent")
+app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 
 APP_USERNAME = os.getenv("APP_USERNAME", "admin")
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
@@ -110,6 +112,18 @@ def quotes(tickers: str = ""):
     except Exception as e:
         raise HTTPException(502, f"Live prices unavailable: {e}")
     return {"market": data.market_state(), "quotes": q}
+
+
+# ---- charts ----
+@app.get("/api/chart/{ticker}")
+def chart(ticker: str, range: str = charts.DEFAULT_RANGE):
+    t = ticker.strip().upper()
+    if not _TICKER.match(t):
+        raise HTTPException(400, "Invalid ticker")
+    try:
+        return charts.chart_payload(t, range.lower())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 # ---- AI ----

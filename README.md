@@ -50,6 +50,17 @@ RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop tha
   official real-time guarantee; illiquid names may show the last trade from minutes earlier. Use your broker's
   quote before placing an order. Entry/stop levels themselves still come from the end-of-day scan.
 
+## Charts
+Click any ticker (or **📈 Chart**) on Setups, Watchlist or Market Pulse. Same look as Claude_Algo's chart
+(TradingView Lightweight Charts v4.1.3, Apache-2.0, bundled in `app/static/vendor/`):
+- Ranges: 1D (5-min), 5D (15-min), 1M, 3M, 6M, **1Y (default)**, 2Y daily; the last choice is remembered.
+- Candles + volume, EMA20, EMA50, SMA200 (daily), Bollinger (20, 2σ), Fibonacci 38/50/62% of the last 90 bars,
+  resistance (prior 50-bar high), and a 1-month projection cone (EMA20 drift ± ATR·√time; a guide, not a forecast).
+- This app's levels: the setup's Entry / Stop / T1 / T2 and grade, and your watchlist entry/stop.
+- "Chart read" BUY/HOLD/SELL: the same mechanical rules as Claude_Algo (trend, 10-bar momentum, Bollinger,
+  distance to resistance). It is separate from the grade, which is based on historical odds.
+- On daily ranges the last candle updates with the 10-second live prices.
+
 ## AI
 - `LLM_PROVIDER=copilot` + `COPILOT_GITHUB_TOKEN` (fine-grained token, *Copilot Requests*). Pick the model in the header.
 - `LLM_PROVIDER=openai` + `OPENAI_API_KEY` for ChatGPT models (API billing, separate from ChatGPT Plus).
