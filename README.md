@@ -1,0 +1,42 @@
+# Trading Agent (US stocks)
+
+Research dashboard: trend by cap segment, rule-based setups with entry / stop-loss / targets / position size,
+exit signals for your positions, and an AI (GitHub Copilot or ChatGPT) that explains it all.
+**It never places trades and is not financial advice.**
+
+## Start
+```bat
+setup.bat     (once)
+run.bat       -> http://localhost:8020
+```
+Then click **Run scan** (about 40 s; prices are cached for the day).
+
+## How it works
+| Part | Who computes it |
+|---|---|
+| Segment trend, breadth, sectors, movers | Python, from Yahoo daily prices |
+| Setups: entry, stop-loss, T1 (1.5R), T2 (3R), shares | Python rules in `app/strategies.py` |
+| Backtest win rate / profit factor per strategy & segment | Python, last ~12 months |
+| Market brief, "Explain" on a setup, "AI review" of a position | The LLM, given only the computed numbers |
+
+**Universe:** all US stocks from Nasdaq's screener (~5,400 after removing warrants/units/preferreds), split into
+Large (≥ $10B), Mid ($2–10B), Small ($300M–2B, price ≥ $5) and Penny (price $0.50–5, ≥ $2M daily dollar volume).
+The most liquid 150/150/150/100 are scanned (change with `SCAN_*` in `.env`).
+
+**Trend score (0–100) per segment:** 35% share above 50-day avg + 20% above 200-day + 25% median 1-month return
++ 20% new highs vs new lows. Hot ≥ 65, Warming ≥ 55, Neutral ≥ 45, Cooling ≥ 35, else Cold.
+
+**Strategies:** Breakout (50-day high after a squeeze or on volume), Pullback to trend (dip to 21-EMA in a stacked
+uptrend), Momentum leader (top-15% relative strength near 52-week highs). Rules are shown in the Backtest tab.
+
+**Exit signals (Watchlist):** stop hit, close below 50-day avg (exit) / 20-day avg (tighten), 1.5R and 3R reached,
+RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop that never goes below breakeven after 1.5R.
+
+## AI
+- `LLM_PROVIDER=copilot` + `COPILOT_GITHUB_TOKEN` (fine-grained token, *Copilot Requests*). Pick the model in the header.
+- `LLM_PROVIDER=openai` + `OPENAI_API_KEY` for ChatGPT models (API billing, separate from ChatGPT Plus).
+
+## Limits
+- End-of-day data (Yahoo, unofficial). Levels are for the next session; check your broker's live chart.
+- Backtests ignore commissions, slippage and gaps beyond the next open; small samples for pennies.
+- Penny stocks are flagged high-risk: wide spreads, manipulation and gaps through stops are common.

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Agent</title>
+<style>
+  :root {
+    --bg: #f5f7fa; --panel: #ffffff; --text: #18202c; --muted: #657084; --border: #e2e6ec;
+    --accent: #2f6fde; --accent-soft: #eaf1fe; --up: #138a4b; --up-soft: #e6f5ec; --down: #c8323b; --down-soft: #fcebec;
+    --warn: #b7791f; --warn-soft: #fdf3e1; --neutral-soft: #eef0f4; --code-bg: #0f1420; --code-fg: #dfe6f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f131a; --panel: #171c25; --text: #e5e9f0; --muted: #94a0b4; --border: #283041;
+      --accent: #6d9cff; --accent-soft: #1f2a42; --up: #3fcf7f; --up-soft: #15301f; --down: #ff6b72; --down-soft: #3a1a1d;
+      --warn: #f0b545; --warn-soft: #3a2e14; --neutral-soft: #222937;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { border: 0; background: transparent; color: var(--muted); font-weight: 600; padding: 6px 12px; border-radius: 6px; }
+  .tabs button.active { background: var(--accent-soft); color: var(--accent); }
+  .right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  main { padding: 18px 20px 40px; max-width: 1500px; margin: 0 auto; }
+  [hidden] { display: none !important; }
+  button { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .55; cursor: progress; }
+  button.sm { padding: 2px 8px; font-size: 12px; }
+  input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+  label.f { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 6px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .statusbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--neutral-soft); color: var(--muted); }
+  .chip.Hot, .chip.up, .chip.Risk-on, .chip.HOLD { background: var(--up-soft); color: var(--up); }
+  .chip.Warming { background: var(--up-soft); color: var(--up); opacity: .85; }
+  .chip.Cooling, .chip.warn, .chip.Mixed, .chip.TIGHTEN, .chip.TAKE { background: var(--warn-soft); color: var(--warn); }
+  .chip.Cold, .chip.down, .chip.Risk-off, .chip.EXIT { background: var(--down-soft); color: var(--down); }
+  .progress { width: 220px; height: 6px; background: var(--neutral-soft); border-radius: 99px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  .segs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .seg-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .score { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 99px; background: var(--neutral-soft); overflow: hidden; margin: 4px 0 10px; }
+  .bar i { display: block; height: 100%; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: 13px; }
+  .kv span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pos { color: var(--up); } .neg { color: var(--down); }
+  .list { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .spark { width: 100%; height: 46px; display: block; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl-wrap { overflow-x: auto; }
+  .tick b { font-size: 14px; } .tick div { color: var(--muted); font-size: 11px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .ai { white-space: normal; background: var(--bg); border-radius: 8px; padding: 12px 14px; line-height: 1.55; }
+  .ai h4 { margin: 10px 0 4px; font-size: 13px; } .ai ul { margin: 4px 0; padding-left: 20px; } .ai p { margin: 6px 0; }
+  .note { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
+  #toast { position: fixed; bottom: 20px; right: 20px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: var(--down); color: #fff; display: none; white-space: pre-wrap; z-index: 9; }
+  @media (max-width: 700px) { main { padding: 12px; } .right { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 Trading Agent</h1>
+  <nav class="tabs">
+    <button data-v="pulse" class="active">Market Pulse</button>
+    <button data-v="setups">Setups</button>
+    <button data-v="watch">Watchlist &amp; Exits</button>
+    <button data-v="bt">Backtest</button>
+  </nav>
+  <div class="right">
+    <label class="model-pick"><span id="llmProvider">AI model</span><select id="modelSelect"><option>Loading…</option></select></label>
+    <button class="primary" id="scanBtn">↻ Run scan</button>
+  </div>
+</header>
+
+<main>
+  <div class="statusbar">
+    <span id="asOf" class="muted">No scan yet</span>
+    <span id="regime"></span>
+    <span id="scanState" class="row" hidden><span class="progress"><i id="scanBar" style="width:0"></i></span><span id="scanStep" class="muted"></span></span>
+  </div>
+
+  <!-- MARKET PULSE -->
+  <section id="v-pulse">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">AI market brief</h2>
+        <button id="briefBtn">✨ Generate brief</button>
+      </div>
+      <div id="brief" class="muted" style="margin-top:8px">The AI reads the scan below and summarises where the strength is. It only uses the computed numbers.</div>
+    </div>
+    <div id="segs" class="segs"><div class="empty">Click <b>Run scan</b> to analyse ~550 liquid US stocks (takes about a minute).</div></div>
+  </section>
+
+  <!-- SETUPS -->
+  <section id="v-setups" hidden>
+    <div class="card">
+      <div class="row" style="align-items:flex-end">
+        <label class="f">Segment<select id="fSeg"><option value="">All</option></select></label>
+        <label class="f">Strategy<select id="fStrat"><option value="">All</option></select></label>
+        <label class="f">Min score<input id="fScore" type="number" value="60" min="0" max="100" style="width:80px"></label>
+        <label class="f">Status<select id="fStatus"><option value="">Any</option><option>Triggered today</option><option>Buy above</option></select></label>
+        <label class="f">Account ($)<input id="acct" type="number" min="100" step="100" style="width:110px"></label>
+        <label class="f">Risk per trade (%)<input id="risk" type="number" min="0.1" max="5" step="0.1" style="width:90px"></label>
+        <span class="muted" id="setupCount"></span>
+      </div>
+    </div>
+    <div class="card tbl-wrap"><table id="setupTbl"></table></div>
+  </section>
+
+  <!-- WATCHLIST -->
+  <section id="v-watch" hidden>
+    <div class="card">
+      <h2>Track a position or idea</h2>
+      <div class="row" style="align-items:flex-end">
+        <label class="f">Ticker<input id="wT" placeholder="AAPL" style="width:90px;text-transform:uppercase"></label>
+        <label class="f">Entry price<input id="wE" type="number" step="0.01" style="width:110px"></label>
+        <label class="f">Stop-loss (optional)<input id="wS" type="number" step="0.01" style="width:120px" placeholder="auto: 2 ATR"></label>
+        <label class="f">Shares (optional)<input id="wQ" type="number" step="1" style="width:100px"></label>
+        <label class="f">Note<input id="wN" style="width:200px"></label>
+        <button class="primary" id="wAdd">Add</button>
+        <button id="wCheck">Check exits now</button>
+      </div>
+    </div>
+    <div class="card tbl-wrap"><table id="watchTbl"></table></div>
+  </section>
+
+  <!-- BACKTEST -->
+  <section id="v-bt" hidden>
+    <div class="card">
+      <h2>How each strategy did over the past year</h2>
+      <p class="muted" style="margin-top:0">Simulated on the same stocks: enter if price trades through the entry within 3 days; exit at the stop,
+        at 3R, or after 20 trading days; stop moves to breakeven after 1.5R. No commissions or slippage. <b>Profit factor &gt; 1.2</b>
+        and <b>average R &gt; 0.1</b> suggest a real edge; around 1.0 means coin-flip. Past results do not guarantee future ones.</p>
+      <div class="tbl-wrap"><table id="btTbl"></table></div>
+      <h3>Strategy rules</h3>
+      <div id="rules"></div>
+    </div>
+  </section>
+</main>
+<footer>Research tool only: not financial advice, never places trades. Data: Nasdaq screener + Yahoo Finance (end-of-day, may be delayed). Always confirm levels on your broker's live chart.</footer>
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (v, d = 2) => v == null ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const px = v => v == null ? "–" : (v < 10 ? fmt(v, 3) : fmt(v, 2));
+const pct = (v, d = 1) => v == null ? "–" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${fmt(v, d)}%</span>`;
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let scan = null, settings = {}, pollT = null;
+
+async function api(path, opts = {}) {
+  const headers = opts.body ? { "Content-Type": "application/json" } : {};
+  const m = store.get("ta.model", ""); if (m) headers["X-LLM-Model"] = m;
+  const res = await fetch(path, { headers, ...opts });
+  const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (!res.ok) throw new Error(data?.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : res.statusText);
+  return data;
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 7000); }
+async function busy(btn, label, fn) { const o = btn.textContent; btn.disabled = true; btn.textContent = label; try { return await fn(); } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = o; } }
+function md(text) {  // tiny, safe markdown: headings, bullets, bold
+  const lines = esc(text).split("\n"); let html = "", inList = false;
+  for (let l of lines) {
+    l = l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    if (/^\s*[-*•]\s+/.test(l)) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${l.replace(/^\s*[-*•]\s+/, "")}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    if (/^#{1,6}\s/.test(l)) html += `<h4>${l.replace(/^#{1,6}\s/, "")}</h4>`; else if (l.trim()) html += `<p>${l}</p>`;
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+// ---- tabs ----
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
+  ["pulse", "setups", "watch", "bt"].forEach(v => $("#v-" + v).hidden = v !== b.dataset.v);
+  if (b.dataset.v === "watch") loadWatch();
+});
+
+// ---- model picker ----
+async function loadModels() {
+  const sel = $("#modelSelect");
+  sel.onchange = () => store.set("ta.model", sel.value);
+  try {
+    const r = await api("/api/models");
+    $("#llmProvider").textContent = r.provider === "copilot" ? "Copilot model" : `${r.provider} model`;
+    sel.innerHTML = r.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("") || `<option value="">default</option>`;
+    const saved = store.get("ta.model", "");
+    sel.value = r.models.some(m => m.id === saved) ? saved : (r.models[0]?.id || "");
+    store.set("ta.model", sel.value);
+  } catch { sel.innerHTML = `<option value="">default</option>`; sel.disabled = true; }
+}
+
+// ---- scan ----
+$("#scanBtn").onclick = async () => { try { await api("/api/scan", { method: "POST" }); pollScan(); } catch (e) { toast(e.message); } };
+function pollScan() {
+  clearInterval(pollT); $("#scanState").hidden = false; $("#scanBtn").disabled = true;
+  const tick = async () => {
+    const s = await api("/api/scan/status");
+    $("#scanBar").style.width = s.progress + "%"; $("#scanStep").textContent = s.step;
+    if (s.state !== "running") {
+      clearInterval(pollT); $("#scanBtn").disabled = false;
+      if (s.state === "error") { toast("Scan failed: " + s.error); } else { $("#scanState").hidden = true; await loadScan(); }
+    }
+  };
+  tick(); pollT = setInterval(tick, 1500);
+}
+async function loadScan() {
+  const r = await api("/api/scan");
+  if (!r || !r.pulse) return;
+  scan = r;
+  $("#asOf").textContent = `Data as of close ${r.data_as_of} · scanned ${r.scanned} of ${r.universe_size.toLocaleString()} US stocks · ${new Date(r.generated_at).toLocaleString()}`;
+  const g = r.regime;
+  $("#regime").innerHTML = `<span class="chip ${esc(g.label)}">Market: ${esc(g.label)}</span> <span class="muted">SPY ${fmt(g.spy)} (${g.spy_ret21 > 0 ? "+" : ""}${fmt(g.spy_ret21, 1)}% 1M) · ${g.spy_above50 ? "above" : "below"} 50d · ${g.spy_above200 ? "above" : "below"} 200d · VIX ${fmt(g.vix, 1)}</span>`;
+  renderPulse(); fillFilters(); renderSetups(); renderBacktest();
+}
+
+// ---- pulse ----
+function spark(vals, up) {
+  if (!vals?.length) return "";
+  const w = 300, h = 46, min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * w},${h - 3 - ((v - min) / span) * (h - 6)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="6-month equal-weight trend"><polyline fill="none" stroke="var(--${up ? "up" : "down"})" stroke-width="2" points="${pts}"/></svg>`;
+}
+function renderPulse() {
+  const color = s => s >= 55 ? "var(--up)" : s >= 45 ? "var(--warn)" : "var(--down)";
+  $("#segs").innerHTML = Object.entries(scan.pulse).map(([seg, p]) => !p.score && p.score !== 0 ? "" : `
+    <div class="card">
+      <div class="seg-head"><h2 style="margin:0">${esc(scan.segments[seg])} ${seg === "penny" ? '<span class="chip warn">high risk</span>' : ""}</h2><span class="chip ${p.label}">${p.label}</span></div>
+      <div class="row" style="justify-content:space-between;align-items:baseline"><span class="score" style="color:${color(p.score)}">${p.score}</span><span class="muted">trend score · ${p.stocks} stocks</span></div>
+      <div class="bar"><i style="width:${p.score}%;background:${color(p.score)}"></i></div>
+      ${spark(p.spark, p.spark?.at(-1) >= p.spark?.[0])}
+      <div class="muted" style="font-size:11px;margin-bottom:8px">6-month equal-weight trend</div>
+      <div class="kv">
+        <span>Above 50-day avg</span><span>${p.pct_above_50}%</span>
+        <span>Above 200-day avg</span><span>${p.pct_above_200}%</span>
+        <span>Median 1W / 1M / 3M</span><span>${pct(p.median_ret5)} / ${pct(p.median_ret21)} / ${pct(p.median_ret63)}</span>
+        <span>1M vs S&amp;P 500</span><span>${pct(p.vs_spy_21)}</span>
+        <span>Near 52w high / low</span><span>${p.pct_near_high}% / ${p.pct_near_low}%</span>
+        <span>Up today · avg rel. volume</span><span>${p.advancers_pct}% · ${fmt(p.avg_rel_vol, 2)}x</span>
+      </div>
+      <h3>Strongest sectors (1M median)</h3>
+      <ul class="list">${p.hot_sectors.map(s => `<li><span>${esc(s.sector)} <span class="muted">(${s.n})</span></span><span>${pct(s.ret21)}</span></li>`).join("")}</ul>
+      ${p.cold_sectors.length ? `<h3>Weakest sectors</h3><ul class="list">${p.cold_sectors.map(s => `<li><span>${esc(s.sector)} <span class="muted">(${s.n})</span></span><span>${pct(s.ret21)}</span></li>`).join("")}</ul>` : ""}
+      <h3>Top movers this week</h3>
+      <ul class="list">${p.movers.map(m => `<li><span title="${esc(m.name)}"><b>${esc(m.ticker)}</b></span><span>${pct(m.ret5)} <span class="muted">${fmt(m.rel_vol, 1)}x vol</span></span></li>`).join("")}</ul>
+    </div>`).join("");
+}
+$("#briefBtn").onclick = e => busy(e.target, "Writing…", async () => {
+  if (!scan) throw new Error("Run a scan first.");
+  $("#brief").innerHTML = `<span class="muted">The AI is reading the scan…</span>`;
+  const r = await api("/api/ai/brief", { method: "POST" });
+  $("#brief").innerHTML = `<div class="ai">${md(r.text)}</div>`;
+});
+
+// ---- setups ----
+function fillFilters() {
+  $("#fSeg").innerHTML = `<option value="">All</option>` + Object.entries(scan.segments).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  $("#fStrat").innerHTML = `<option value="">All</option>` + Object.entries(scan.strategies).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join("");
+}
+["fSeg", "fStrat", "fScore", "fStatus", "acct", "risk"].forEach(id => $("#" + id).addEventListener("input", () => {
+  if (id === "acct" || id === "risk") store.set("ta." + id, $("#" + id).value);
+  renderSetups();
+}));
+function btCell(key) {
+  const b = scan.backtest[key];
+  if (!b || !b.trades) return `<span class="muted">–</span>`;
+  const cls = b.profit_factor >= 1.2 && b.avg_r >= 0.1 ? "up" : b.profit_factor >= 1.0 ? "warn" : "down";
+  return `<span class="chip ${cls}" title="${b.trades} trades · avg ${b.avg_r}R · avg win ${b.avg_win_r}R / loss ${b.avg_loss_r}R">${b.win_rate}% win · PF ${b.profit_factor ?? "–"}</span>`;
+}
+function renderSetups() {
+  if (!scan) { $("#setupTbl").innerHTML = `<tr><td class="empty">Run a scan first.</td></tr>`; return; }
+  const seg = $("#fSeg").value, st = $("#fStrat").value, min = +$("#fScore").value || 0, status = $("#fStatus").value;
+  const acct = +$("#acct").value || 0, riskPct = +$("#risk").value || 0;
+  const rows = scan.setups.filter(s => (!seg || s.segment === seg) && (!st || s.strategy === st) && s.score >= min && (!status || s.status === status));
+  $("#setupCount").textContent = `${rows.length} setups`;
+  $("#setupTbl").innerHTML = `<thead><tr><th>Ticker</th><th>Segment</th><th>Strategy</th><th class="num">Score</th><th>Status</th><th class="num">Price</th>
+    <th class="num">Entry</th><th class="num">Stop-loss</th><th class="num">Target 1</th><th class="num">Target 2</th><th class="num">Shares</th><th class="num">Position</th><th>Backtest (this strategy &amp; segment)</th></tr></thead>
+    <tbody>${rows.map((s, i) => {
+      const riskPer = s.entry - s.stop;
+      let sh = riskPer > 0 ? Math.floor(acct * riskPct / 100 / riskPer) : 0;
+      sh = Math.min(sh, Math.floor(acct / s.entry));
+      return `<tr>
+        <td class="tick"><b>${esc(s.ticker)}</b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
+        <td>${esc(scan.segments[s.segment])}</td><td>${esc(scan.strategies[s.strategy].label)}</td>
+        <td class="num"><b>${s.score}</b></td>
+        <td><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
+        <td class="num">${px(s.price)}</td>
+        <td class="num"><b>${px(s.entry)}</b></td>
+        <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
+        <td class="num pos">${px(s.t1)}</td><td class="num pos">${px(s.t2)}</td>
+        <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
+        <td>${btCell(s.strategy + "|" + s.segment)}</td>
+      </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>`;
+    }).join("")}</tbody>`;
+  document.querySelectorAll(".aiBtn").forEach(b => b.onclick = () => {
+    const s = rows[+b.dataset.i], tr = $("#ai-" + b.dataset.i);
+    if (!tr.hidden && tr.dataset.done) { tr.hidden = true; return; }
+    tr.hidden = false; $(".ai", tr).innerHTML = `<span class="muted">The AI is reviewing ${esc(s.ticker)}…</span>`;
+    busy(b, "…", async () => {
+      try { const r = await api("/api/ai/explain", { method: "POST", body: JSON.stringify({ ticker: s.ticker, strategy: s.strategy }) });
+        $(".ai", tr).innerHTML = md(r.text); tr.dataset.done = 1; }
+      catch (e) { $(".ai", tr).innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+    });
+  });
+  document.querySelectorAll(".addW").forEach(b => b.onclick = async () => {
+    const s = rows[+b.dataset.i];
+    const acct = +$("#acct").value || 0, riskPct = +$("#risk").value || 0;
+    const sh = Math.min(Math.floor(acct * riskPct / 100 / (s.entry - s.stop)), Math.floor(acct / s.entry));
+    try { await api("/api/watchlist", { method: "POST", body: JSON.stringify({ ticker: s.ticker, entry: s.entry, stop: s.stop, shares: sh || null, note: scan.strategies[s.strategy].label }) });
+      b.textContent = "✓ Watching"; b.disabled = true; } catch (e) { toast(e.message); }
+  });
+}
+
+// ---- watchlist ----
+$("#wAdd").onclick = e => busy(e.target, "Adding…", async () => {
+  const body = { ticker: $("#wT").value.trim().toUpperCase(), entry: +$("#wE").value, stop: $("#wS").value ? +$("#wS").value : null, shares: $("#wQ").value ? +$("#wQ").value : null, note: $("#wN").value };
+  if (!body.ticker || !body.entry) throw new Error("Ticker and entry price are required.");
+  await api("/api/watchlist", { method: "POST", body: JSON.stringify(body) });
+  ["#wT", "#wE", "#wS", "#wQ", "#wN"].forEach(id => $(id).value = ""); loadWatch(true);
+});
+$("#wCheck").onclick = e => busy(e.target, "Checking…", () => loadWatch(true));
+async function loadWatch(check = false) {
+  const items = check ? await api("/api/watchlist/check") : await api("/api/watchlist");
+  if (!items.length) { $("#watchTbl").innerHTML = `<tr><td class="empty">Nothing tracked yet. Add a position above, or use “+ Watch” on a setup.</td></tr>`; return; }
+  $("#watchTbl").innerHTML = `<thead><tr><th>Ticker</th><th class="num">Entry</th><th class="num">Price</th><th class="num">P/L</th><th class="num">R</th><th class="num">Stop</th><th class="num">Suggested stop</th><th>Action</th><th>Signals</th><th></th></tr></thead>
+  <tbody>${items.map((p, i) => `<tr>
+    <td class="tick"><b>${esc(p.ticker)}</b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
+    <td class="num">${px(p.entry)}</td><td class="num">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
+    <td class="num">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
+    <td class="num">${px(p.stop)}</td><td class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
+    <td>${p.action ? `<span class="chip ${p.action.split(" ")[0]}">${esc(p.action)}</span>` : p.error ? `<span class="neg">${esc(p.error)}</span>` : ""}</td>
+    <td style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}</td>
+    <td><button class="sm revBtn" data-t="${esc(p.ticker)}" data-i="${i}">✨ AI review</button> <button class="sm delBtn" data-t="${esc(p.ticker)}">✕</button></td>
+  </tr><tr id="rev-${i}" hidden><td colspan="10"><div class="ai"></div></td></tr>`).join("")}</tbody>`;
+  document.querySelectorAll(".delBtn").forEach(b => b.onclick = async () => { await api(`/api/watchlist/${b.dataset.t}`, { method: "DELETE" }); loadWatch(); });
+  document.querySelectorAll(".revBtn").forEach(b => b.onclick = () => busy(b, "…", async () => {
+    const tr = $("#rev-" + b.dataset.i); tr.hidden = false; $(".ai", tr).innerHTML = `<span class="muted">Reviewing…</span>`;
+    try { const r = await api(`/api/ai/review/${b.dataset.t}`, { method: "POST" }); $(".ai", tr).innerHTML = md(r.text); }
+    catch (e) { $(".ai", tr).innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+  }));
+}
+
+// ---- backtest ----
+function renderBacktest() {
+  const segs = Object.keys(scan.segments);
+  $("#btTbl").innerHTML = `<thead><tr><th>Strategy</th>${segs.map(s => `<th>${esc(scan.segments[s])}</th>`).join("")}</tr></thead><tbody>${
+    Object.entries(scan.strategies).map(([k, v]) => `<tr><td><b>${esc(v.label)}</b></td>${segs.map(s => {
+      const b = scan.backtest[`${k}|${s}`];
+      return `<td>${b?.trades ? `${btCell(k + "|" + s)}<div class="muted" style="font-size:12px">${b.trades} trades · avg ${b.avg_r}R · ${b.avg_days}d hold</div>` : `<span class="muted">no trades</span>`}</td>`;
+    }).join("")}</tr>`).join("")}</tbody>`;
+  $("#rules").innerHTML = Object.values(scan.strategies).map(v => `<p><b>${esc(v.label)}:</b> ${esc(v.rule)}</p>`).join("") +
+    `<p><b>Targets:</b> Target 1 = 1.5× risk (take partial profit, move stop to breakeven), Target 2 = 3× risk. <b>Shares</b> = account × risk% ÷ (entry − stop), capped at the account size.</p>`;
+}
+
+// ---- init ----
+(async () => {
+  settings = await api("/api/settings");
+  $("#acct").value = store.get("ta.acct", settings.account); $("#risk").value = store.get("ta.risk", settings.risk_pct);
+  loadModels();
+  const s = await api("/api/scan/status");
+  if (s.state === "running") pollScan(); else await loadScan();
+})().catch(e => toast(e.message));
+</script>
+</body>
+</html>

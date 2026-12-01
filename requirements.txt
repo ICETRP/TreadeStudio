@@ -1,0 +1,10 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-dotenv>=1.0
+yfinance>=0.2.50
+pandas>=2.2
+numpy>=1.26
+requests>=2.31
+openai>=1.50
+anthropic>=0.40
+microsoft-copilot-sdk>=2.0.4
