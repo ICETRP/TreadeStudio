@@ -24,8 +24,12 @@ _TICKER = re.compile(r"^[A-Z]{1,5}(-[A-Z])?$")
 
 @app.middleware("http")
 async def basic_auth(request: Request, call_next):
-    """Optional login (set APP_PASSWORD), required if you ever host this."""
-    if not APP_PASSWORD or request.url.path == "/api/health":
+    """Optional login locally (set APP_PASSWORD); mandatory when hosted."""
+    if request.url.path == "/api/health":
+        return await call_next(request)
+    if not APP_PASSWORD:
+        if os.getenv("RENDER"):  # hosted without a password: refuse rather than expose the app and the AI quota
+            return Response("APP_PASSWORD is not set on this server. Add it in Render > Environment.", status_code=503)
         return await call_next(request)
     header = request.headers.get("authorization", "")
     if header.lower().startswith("basic "):
