@@ -11,6 +11,7 @@ from . import config, data, strategies
 from .indicators import add_indicators
 
 RESULT_FILE = config.DATA_DIR / "scan.json"
+TRADES_FILE = config.DATA_DIR / "trades.json"   # every simulated past trade, used to grade searched tickers
 _status = {"state": "idle", "step": "", "progress": 0, "error": None, "started": None, "finished": None}
 _lock = threading.Lock()
 
@@ -257,6 +258,7 @@ def _run(force: bool):
 
         _step("Calculating historical odds", 96)
         tdf = pd.DataFrame(trades)
+        tdf.to_json(TRADES_FILE, orient="records")
         attach_odds(setups, tdf)
         order = {"A": 0, "B": 1, "C": 2, "?": 3, "D": 4}
         setups.sort(key=lambda s: (order[s["grade"]], -s["odds"].get("avg_r", -9), -s["score"]))
@@ -290,3 +292,7 @@ def frame_for(ticker: str) -> pd.DataFrame:
     if ticker not in raw:
         raise ValueError(f"No price data for {ticker}")
     return add_indicators(raw[ticker])
+
+
+def load_trades() -> pd.DataFrame | None:
+    return pd.read_json(TRADES_FILE, orient="records") if TRADES_FILE.exists() else None

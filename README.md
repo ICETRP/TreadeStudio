@@ -50,6 +50,13 @@ RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop tha
   official real-time guarantee; illiquid names may show the last trade from minutes earlier. Use your broker's
   quote before placing an order. Entry/stop levels themselves still come from the end-of-day scan.
 
+## Ticker search (any US stock)
+Type one or more tickers in the header (comma/space separated, up to 20; autocomplete from ~5,400 US stocks),
+e.g. `AAPL, TSLA NVDA`. Each stock gets a card: segment, trend (vs 20/50/200-day averages), 1W–6M returns,
+RSI, relative strength vs its segment, ATR, 52-week position, any setup triggering today with its grade, odds,
+entry/stop/targets and share size, or "levels to watch" when there is no setup. Buttons: Chart, AI analysis,
++ Watch. Prices update live. Grades use the past trades saved by the last scan (`data/trades.json`).
+
 ## Charts
 Click any ticker (or **📈 Chart**) on Setups, Watchlist or Market Pulse. Same look as Claude_Algo's chart
 (TradingView Lightweight Charts v4.1.3, Apache-2.0, bundled in `app/static/vendor/`):

@@ -111,6 +111,24 @@
   .verdict-row ul { margin: 0; padding-left: 18px; font-size: 13px; }
   a.tlink { color: inherit; text-decoration: none; border-bottom: 1px dashed var(--muted); cursor: pointer; }
   a.tlink:hover { color: var(--accent); border-color: var(--accent); }
+  .search { position: relative; display: flex; gap: 6px; flex: 1; max-width: 460px; min-width: 240px; }
+  .search input { flex: 1; }
+  .ac { position: absolute; top: 100%; left: 0; right: 70px; margin-top: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 15; max-height: 320px; overflow: auto; }
+  .ac div { padding: 6px 10px; cursor: pointer; font-size: 13px; display: flex; gap: 8px; }
+  .ac div.sel, .ac div:hover { background: var(--accent-soft); }
+  .ac b { min-width: 56px; }
+  .scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(600px, 100%), 1fr)); gap: 16px; }
+  .scard .tblx { overflow-x: auto; }
+  .scard .top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+  .scard h2 { margin: 0; font-size: 18px; }
+  .scard .px { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+  .grid4 div { background: var(--bg); border-radius: 8px; padding: 6px 8px; }
+  .grid4 small { display: block; color: var(--muted); font-size: 11px; }
+  .pos52 { height: 6px; background: var(--neutral-soft); border-radius: 99px; position: relative; margin-top: 6px; }
+  .pos52 i { position: absolute; top: -3px; width: 4px; height: 12px; background: var(--accent); border-radius: 2px; }
+  .mini th, .mini td { padding: 5px 6px; }
+  @media (max-width: 560px) { .scards { grid-template-columns: 1fr; } .grid4 { grid-template-columns: repeat(2, 1fr); } }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -126,7 +144,13 @@
     <button data-v="setups">Setups</button>
     <button data-v="watch">Watchlist &amp; Exits</button>
     <button data-v="bt">Backtest</button>
+    <button data-v="search">Search</button>
   </nav>
+  <form class="search" id="searchForm" autocomplete="off">
+    <input id="searchInput" placeholder="Search any tickers: AAPL, TSLA NVDA" aria-label="Search tickers" spellcheck="false">
+    <button class="primary" type="submit">Search</button>
+    <div class="ac" id="ac" hidden></div>
+  </form>
   <div class="right">
     <label class="model-pick"><span id="llmProvider">AI model</span><select id="modelSelect"><option>Loading…</option></select></label>
     <button class="primary" id="scanBtn">↻ Run scan</button>
@@ -199,6 +223,14 @@
     <div class="card tbl-wrap"><table id="watchTbl"></table></div>
   </section>
 
+  <!-- SEARCH -->
+  <section id="v-search" hidden>
+    <div class="card"><div class="row" style="justify-content:space-between">
+      <div><h2 style="margin:0">Ticker search</h2><div class="muted" id="searchInfo">Type one or more tickers in the search box above (comma or space separated, up to 20). Works for any US stock, not just the scanned ones.</div></div>
+    </div></div>
+    <div class="scards" id="searchResults"></div>
+  </section>
+
   <!-- BACKTEST -->
   <section id="v-bt" hidden>
     <div class="card">
@@ -265,7 +297,7 @@ function md(text) {  // tiny, safe markdown: headings, bullets, bold
 // ---- tabs ----
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
-  ["pulse", "setups", "watch", "bt"].forEach(v => $("#v-" + v).hidden = v !== b.dataset.v);
+  ["pulse", "setups", "watch", "bt", "search"].forEach(v => $("#v-" + v).hidden = v !== b.dataset.v);
   if (b.dataset.v === "watch") loadWatch();
 });
 
@@ -500,6 +532,7 @@ let quotes = {}, marketState = "", lastLive = 0, liveBusy = false, lastMoves = n
 function liveTickers() {
   const t = new Set(["SPY"]);
   if (chartState?.ticker) t.add(chartState.ticker);
+  if (!$("#v-search").hidden) document.querySelectorAll(".sres").forEach(c => t.add(c.dataset.t));
   document.querySelectorAll(".wrow").forEach(r => t.add(r.dataset.t));
   [...document.querySelectorAll(".srow")].slice(0, 60).forEach(r => t.add(r.dataset.t));
   return [...t];
@@ -532,6 +565,10 @@ function flash(el, moved) {
 }
 function applyQuotes() {
   updateChartLive();
+  document.querySelectorAll("[data-lp-search]").forEach(el => {
+    const q = quotes[el.dataset.lpSearch]; if (!q) return;
+    el.innerHTML = `${px(q.price)}<div class="sub">${pct(q.change_pct, 2)} · ${esc(q.session)}</div>`; flash(el, q.moved);
+  });
   const spy = quotes.SPY;
   const label = { "open": "market open", "pre-market": "pre-market", "after-hours": "after-hours", "closed": "market closed" }[marketState] || "";
   if (spy && $("#liveOn").checked) {
@@ -690,11 +727,124 @@ function updateChartLive() {
   const el = $("#chartPx"); if (el) el.innerHTML = `${px(q.price)} <span class="sub">live ${pct(q.change_pct, 2)}</span>`;
 }
 
+// ---- ticker search ----
+let universe = null, acIdx = -1, lastSearch = null;
+async function loadUniverse() { if (!universe) { try { universe = await api("/api/universe"); } catch { universe = []; } } return universe; }
+function showTab(v) { document.querySelector(`.tabs button[data-v="${v}"]`).click(); }
+const lastToken = v => (v.match(/[^\s,;]*$/) || [""])[0];
+$("#searchInput").addEventListener("focus", loadUniverse);
+$("#searchInput").addEventListener("input", async () => {
+  const tok = lastToken($("#searchInput").value).toUpperCase(), ac = $("#ac");
+  if (!tok) { ac.hidden = true; return; }
+  const u = await loadUniverse();
+  const starts = u.filter(([t]) => t.startsWith(tok));
+  const named = tok.length >= 2 ? u.filter(([t, n]) => !t.startsWith(tok) && n.toUpperCase().includes(tok)) : [];
+  const hits = [...starts, ...named].slice(0, 8);
+  acIdx = -1;
+  ac.innerHTML = hits.map(([t, n], i) => `<div data-t="${esc(t)}" data-i="${i}"><b>${esc(t)}</b><span class="muted">${esc(n)}</span></div>`).join("");
+  ac.hidden = !hits.length;
+  ac.querySelectorAll("div").forEach(d => d.onmousedown = e => { e.preventDefault(); pickAc(d.dataset.t); });
+});
+function pickAc(t) {
+  const inp = $("#searchInput");
+  inp.value = inp.value.replace(/[^\s,;]*$/, t) + ", "; $("#ac").hidden = true; inp.focus();
+}
+$("#searchInput").addEventListener("keydown", e => {
+  const items = [...$("#ac").querySelectorAll("div")];
+  if ($("#ac").hidden || !items.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); acIdx = (acIdx + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items.forEach((x, i) => x.classList.toggle("sel", i === acIdx));
+  } else if ((e.key === "Enter" || e.key === "Tab") && acIdx >= 0) { e.preventDefault(); pickAc(items[acIdx].dataset.t); }
+  else if (e.key === "Escape") $("#ac").hidden = true;
+});
+$("#searchInput").addEventListener("blur", () => setTimeout(() => $("#ac").hidden = true, 150));
+$("#searchForm").onsubmit = e => {
+  e.preventDefault(); $("#ac").hidden = true;
+  const q = $("#searchInput").value.replace(/[\s,;]+$/, "");
+  if (q.trim()) runSearch(q);
+};
+async function runSearch(q) {
+  showTab("search");
+  store.set("ta.search", q);
+  $("#searchInfo").textContent = `Analysing ${q}…`; $("#searchResults").innerHTML = "";
+  try {
+    const r = await api(`/api/analyze?tickers=${encodeURIComponent(q)}`);
+    lastSearch = r; renderSearch(r);
+    refreshLive(true);
+  } catch (e) { $("#searchInfo").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+}
+function chipYN(v, label) { return v == null ? "" : `<span class="chip ${v ? "up" : "down"}">${v ? "above" : "below"} ${label}</span>`; }
+function renderSearch(r) {
+  const n = r.results.length;
+  $("#searchInfo").innerHTML = `${n} stock${n === 1 ? "" : "s"} analysed${r.not_found.length ? ` · <span class="neg">no data for ${esc(r.not_found.join(", "))}</span>` : ""}
+    · market ${r.market_up ? '<span class="pos">above</span>' : '<span class="neg">below</span>'} its 50-day avg${r.graded ? "" : " · <span class='neg'>run a scan once to enable grades</span>"}`;
+  const acct = +$("#acct").value || +settings.account || 10000, riskPct = +$("#risk").value || +settings.risk_pct || 1;
+  $("#searchResults").innerHTML = r.results.map((x, i) => {
+    const best = x.setups[0], L = x.levels;
+    const trendCls = x.trend.startsWith("Strong") || x.trend === "Uptrend" ? "up" : x.trend === "Downtrend" ? "down" : "";
+    const setupHtml = x.setups.length ? `<table class="mini"><thead><tr><th>Grade</th><th>Setup</th><th>Odds</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">T1 / T2</th><th class="num">Shares</th></tr></thead><tbody>${
+      x.setups.map(s => {
+        const sh = Math.min(Math.floor(acct * riskPct / 100 / (s.entry - s.stop)), Math.floor(acct / s.entry));
+        const o = s.odds || {};
+        return `<tr><td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" style="width:24px;height:24px;font-size:12px" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
+          <td>${esc(s.strategy_label)}<div class="sub">${esc(s.status)}</div></td>
+          <td>${o.trades ? `${o.win_rate}% · <span class="${o.avg_r >= 0 ? "pos" : "neg"}">${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R</span><div class="sub">${o.trades} similar</div>` : "–"}</td>
+          <td class="num"><b>${px(s.entry)}</b></td><td class="num neg">${px(s.stop)}<div class="sub">-${fmt(s.risk_pct, 1)}%</div></td>
+          <td class="num pos">${px(s.t1)} / ${px(s.t2)}</td><td class="num">${sh > 0 ? sh : "–"}</td></tr>`;
+      }).join("")}</tbody></table>`
+      : `<div class="note" style="background:var(--neutral-soft);color:var(--text)"><b>No rule-based setup today.</b> Levels to watch:
+          ${L.breakout_above ? `breakout above <b>${px(L.breakout_above)}</b>` : ""}
+          ${L.pullback_zone ? ` · pullback zone near <b>${px(L.pullback_zone)}</b> (21-day EMA)` : ""}
+          ${L.sma50 ? ` · 50-day avg <b>${px(L.sma50)}</b>` : ""}${L.sma200 ? ` · 200-day avg <b>${px(L.sma200)}</b>` : ""}
+          ${L.recent_low_10d ? ` · 10-day low <b>${px(L.recent_low_10d)}</b> (stop idea)` : ""}</div>`;
+    return `<div class="card scard sres" data-t="${esc(x.ticker)}">
+      <div class="top">
+        <div><h2><a class="tlink" data-chart="${esc(x.ticker)}">${esc(x.ticker)}</a> ${best ? `<span class="grade ${best.grade === "?" ? "Q" : best.grade}" style="width:26px;height:26px;font-size:13px;vertical-align:middle">${best.grade}</span>` : ""}</h2>
+          <div class="muted" style="font-size:12px">${esc(x.name)}${x.sector ? " · " + esc(x.sector) : ""} · ${esc(scan?.segments?.[x.segment] || x.segment)}${x.segment === "penny" ? ' <span class="chip warn">high risk</span>' : ""}</div></div>
+        <div class="px" data-lp-search="${esc(x.ticker)}">${px(x.price)}<div class="sub">close ${esc(x.as_of)}</div></div>
+      </div>
+      <div class="row" style="margin-top:8px;gap:6px"><span class="chip ${trendCls}">${esc(x.trend)}</span>${chipYN(x.above.sma20, "20d")}${chipYN(x.above.sma50, "50d")}${chipYN(x.above.sma200, "200d")}
+        <span class="chip" title="3-month return percentile vs its segment">RS ${x.rs_rank}</span></div>
+      <div class="grid4">
+        <div><small>1W / 1M</small>${pct(x.ret["1w"])} / ${pct(x.ret["1m"])}</div>
+        <div><small>3M / 6M</small>${pct(x.ret["3m"])} / ${pct(x.ret["6m"])}</div>
+        <div><small>RSI · rel. volume</small><b>${fmt(x.rsi, 0)}</b> · ${fmt(x.rel_vol, 1)}x</div>
+        <div><small>ATR (daily move)</small><b>${px(x.atr)}</b> <span class="muted">${fmt(x.atr_pct, 1)}%</span></div>
+      </div>
+      <div style="font-size:12px" class="muted">52-week range ${px(x.lo52)} – ${px(x.hi52)} · now at ${x.pos52 ?? "–"}% of range
+        <div class="pos52"><i style="left:calc(${Math.max(0, Math.min(100, x.pos52 ?? 0))}% - 2px)"></i></div></div>
+      <div class="tblx" style="margin-top:12px">${setupHtml}</div>
+      <div class="row" style="margin-top:10px">
+        <button class="sm" data-chart="${esc(x.ticker)}">📈 Chart</button>
+        <button class="sm sAi" data-t="${esc(x.ticker)}" data-i="${i}">✨ AI analysis</button>
+        <button class="sm sWatch" data-i="${i}">+ Watch</button>
+      </div>
+      <div class="ai" id="sai-${i}" hidden style="margin-top:10px"></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".sAi").forEach(b => b.onclick = () => {
+    const out = $("#sai-" + b.dataset.i); out.hidden = false; out.innerHTML = `<span class="muted">The AI is reviewing ${esc(b.dataset.t)}…</span>`;
+    busy(b, "…", async () => {
+      try { const res = await api(`/api/ai/analyze/${encodeURIComponent(b.dataset.t)}`, { method: "POST" }); out.innerHTML = md(res.text); }
+      catch (e) { out.innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+    });
+  });
+  document.querySelectorAll(".sWatch").forEach(b => b.onclick = async () => {
+    const x = r.results[+b.dataset.i], s = x.setups[0];
+    const body = s ? { ticker: x.ticker, entry: s.entry, stop: s.stop, note: `${s.strategy_label} · grade ${s.grade}` }
+                   : { ticker: x.ticker, entry: x.price, stop: x.levels.recent_low_10d && x.levels.recent_low_10d < x.price ? x.levels.recent_low_10d : null, note: "from search" };
+    try { await api("/api/watchlist", { method: "POST", body: JSON.stringify(body) }); b.textContent = "✓ Watching"; b.disabled = true; } catch (e) { toast(e.message); }
+  });
+  applyQuotes();
+}
+
 // ---- init ----
 (async () => {
   settings = await api("/api/settings");
   $("#acct").value = store.get("ta.acct", settings.account); $("#risk").value = store.get("ta.risk", settings.risk_pct);
   $("#liveOn").checked = store.get("ta.live", "1") === "1";
+  $("#searchInput").value = store.get("ta.search", "");
   loadModels();
   const s = await api("/api/scan/status");
   if (s.state === "running") pollScan(); else await loadScan();

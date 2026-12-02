@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, charts, config, data, llm, scanner, strategies
+from . import ai, analyze, charts, config, data, llm, scanner, strategies
 
 app = FastAPI(title="Trading Agent")
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
@@ -116,6 +116,35 @@ def quotes(tickers: str = ""):
     except Exception as e:
         raise HTTPException(502, f"Live prices unavailable: {e}")
     return {"market": data.market_state(), "quotes": q}
+
+
+# ---- search any ticker(s) ----
+def _parse_tickers(raw: str) -> list[str]:
+    parts = [x.strip().upper().replace(".", "-") for x in re.split(r"[\s,;]+", raw or "") if x.strip()]
+    bad = [x for x in parts if not _TICKER.match(x)]
+    if bad:
+        raise HTTPException(400, f"Not a valid ticker: {', '.join(bad[:5])}")
+    if not parts:
+        raise HTTPException(400, "Type one or more tickers, e.g. AAPL, TSLA NVDA")
+    return parts
+
+
+@app.get("/api/analyze")
+def analyze_tickers(tickers: str):
+    return analyze.analyze(_parse_tickers(tickers))
+
+
+@app.get("/api/universe")
+def universe():
+    return analyze.universe_list()
+
+
+@app.post("/api/ai/analyze/{ticker}")
+def ai_analyze(ticker: str):
+    res = analyze.analyze(_parse_tickers(ticker))
+    if not res["results"]:
+        raise HTTPException(404, f"No price data for {ticker.upper()}")
+    return _ai(ai.analyze_one, res["results"][0], res["market_up"])
 
 
 # ---- charts ----

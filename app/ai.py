@@ -58,3 +58,15 @@ Structure: Status in one line / What the signals say / Suggested stop management
 Hold, tighten or exit, and what would change your mind."""
     payload = {"ticker": ticker, "position": position, "signals": advice, "recent_headlines": data.recent_news(ticker)}
     return llm.chat(system, "Review this position:\n" + json.dumps(payload, default=str))
+
+
+ANALYZE_SYSTEM = f"""You are a disciplined swing-trading coach giving a quick, plain-English read on one stock.
+{GUARDRAILS}
+Structure: Verdict in one line (is there a rule-based setup today, its grade and odds, or "no setup") /
+Trend and momentum (use the numbers) / Levels to watch (use "levels" and any setup's entry/stop/targets exactly) /
+What would make it a better or worse trade / Main risks (include market condition and recent headlines if relevant)."""
+
+
+def analyze_one(result: dict, market_up: bool) -> str:
+    payload = {**result, "market_above_50d_avg": market_up, "recent_headlines": data.recent_news(result["ticker"])}
+    return llm.chat(ANALYZE_SYSTEM, f"Give your read on {result['ticker']}:\n" + json.dumps(payload, default=str))
