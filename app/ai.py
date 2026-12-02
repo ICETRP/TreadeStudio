@@ -11,7 +11,11 @@ GUARDRAILS = """Rules you must follow:
 - "grade" and "odds" come from similar past setups: A = clearly profitable history, B = profitable, C = break-even,
   D = lost money. "avg_r" is average profit per trade in multiples of the amount risked. Small "trades" counts mean
   low confidence: say so. Never present odds as a guarantee.
-- Be concise and plain-English. Use short headings and bullets."""
+- Be concise and plain-English. Use short headings and bullets.
+- Finish with a short "Mindset" section in the spirit of Mark Douglas's "Trading in the Zone", in your own words
+  (never quote the book): think in probabilities over a series of trades, pre-accept the defined risk (the stop),
+  you don't need to know what happens next, every trade is independent, and no setup / no edge means no trade.
+  Tie it to this situation's numbers (grade, odds, risk, market condition)."""
 
 BRIEF_SYSTEM = f"""You are a disciplined US equity market strategist writing a 1-minute morning brief for a swing trader.
 {GUARDRAILS}

@@ -57,6 +57,17 @@ RSI, relative strength vs its segment, ATR, 52-week position, any setup triggeri
 entry/stop/targets and share size, or "levels to watch" when there is no setup. Buttons: Chart, AI analysis,
 + Watch. Prices update live. Grades use the past trades saved by the last scan (`data/trades.json`).
 
+## Trading in the Zone mindset
+Concepts from Mark Douglas's *Trading in the Zone*, paraphrased (no quotes from the book), computed from each
+setup's own numbers:
+- Market Pulse: a daily mindset reminder (adjusted for market condition) and the five core beliefs.
+- Setups (🧠 Mindset), search cards and the chart window: "think in a series" (expected winners/losers in 20
+  similar trades from the historical odds), pre-accepting the risk in dollars (1R at your account and risk %),
+  what the grade means for your edge, don't-chase / let-the-market-come-to-you, market and penny-stock notes,
+  and a 5-point pre-trade checklist.
+- Watchlist: a mindset line for each HOLD / TIGHTEN / TAKE PROFIT / EXIT action.
+- AI answers end with a short "Mindset" section tied to the situation.
+
 ## Charts
 Click any ticker (or **📈 Chart**) on Setups, Watchlist or Market Pulse. Same look as Claude_Algo's chart
 (TradingView Lightweight Charts v4.1.3, Apache-2.0, bundled in `app/static/vendor/`):

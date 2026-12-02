@@ -63,6 +63,7 @@
   th { color: var(--muted); font-size: 12px; font-weight: 600; position: sticky; top: 0; background: var(--panel); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .tbl-wrap { overflow-x: auto; }
+  .tick .btns { max-width: none; overflow: visible; white-space: nowrap; color: inherit; font-size: 12px; }
   .tick b { font-size: 14px; } .tick div { color: var(--muted); font-size: 11px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   .ai { white-space: normal; background: var(--bg); border-radius: 8px; padding: 12px 14px; line-height: 1.55; }
   .ai h4 { margin: 10px 0 4px; font-size: 13px; } .ai ul { margin: 4px 0; padding-left: 20px; } .ai p { margin: 6px 0; }
@@ -129,6 +130,16 @@
   .pos52 i { position: absolute; top: -3px; width: 4px; height: 12px; background: var(--accent); border-radius: 2px; }
   .mini th, .mini td { padding: 5px 6px; }
   @media (max-width: 560px) { .scards { grid-template-columns: 1fr; } .grid4 { grid-template-columns: repeat(2, 1fr); } }
+  .zone { background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+  .zone h4 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+  .zone ul { margin: 0 0 6px; padding-left: 18px; } .zone li { margin: 2px 0; }
+  .zchk { display: grid; gap: 3px; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .zchk label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+  .zready { font-weight: 700; margin-top: 4px; }
+  .zline { font-size: 12px; color: var(--accent); margin-top: 4px; }
+  .truths { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+  .truths div { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .truths b { display: block; margin-bottom: 3px; }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -176,6 +187,19 @@
 
   <!-- MARKET PULSE -->
   <section id="v-pulse">
+    <div class="card" id="zoneCard">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">🧠 Trading in the Zone: today's mindset</h2>
+        <span class="muted" style="font-size:12px">Ideas from Mark Douglas, <i>Trading in the Zone</i>, paraphrased</span></div>
+      <p id="zoneToday" style="margin:8px 0 12px;font-size:15px"></p>
+      <details><summary class="muted" style="cursor:pointer">The five core beliefs of a consistent trader</summary>
+        <div class="truths" style="margin-top:10px">
+          <div><b>1. Anything can happen</b>Any single trade can go either way, however good it looks.</div>
+          <div><b>2. You don't need to know what happens next</b>To make money you only need an edge and the discipline to apply it.</div>
+          <div><b>3. Wins and losses are randomly distributed</b>An edge shows up over a series of trades, not in any one of them.</div>
+          <div><b>4. An edge is just a higher probability</b>It tilts the odds slightly; it never makes an outcome certain.</div>
+          <div><b>5. Every moment is unique</b>This setup is not the last one. Past wins or losses say nothing about this trade.</div>
+        </div></details>
+    </div>
     <div class="card" id="verdictCard" hidden>
       <h2>Today's verdict</h2>
       <div class="verdict" id="verdict"></div>
@@ -260,6 +284,7 @@
     <div class="legend" id="chartLegend"></div>
     <div class="meta" id="chartMeta"></div>
     <div class="verdict-row" id="chartVerdict" hidden></div>
+    <div id="chartZone"></div>
     <div class="muted" style="font-size:11px;margin-top:8px">The projection cone and chart read are mechanical guides drawn from recent trend and volatility, not a forecast or advice.</div>
   </div>
 </div>
@@ -336,7 +361,7 @@ async function loadScan() {
   $("#asOf").textContent = `Data as of close ${r.data_as_of} · scanned ${r.scanned} of ${r.universe_size.toLocaleString()} US stocks · ${new Date(r.generated_at).toLocaleString()}`;
   const g = r.regime;
   $("#regime").innerHTML = `<span class="chip ${esc(g.label)}">Market: ${esc(g.label)}</span> <span class="muted">SPY ${fmt(g.spy)} (${g.spy_ret21 > 0 ? "+" : ""}${fmt(g.spy_ret21, 1)}% 1M) · ${g.spy_above50 ? "above" : "below"} 50d · ${g.spy_above200 ? "above" : "below"} 200d · VIX ${fmt(g.vix, 1)}</span>`;
-  renderBanner(); renderVerdict(); renderPulse(); fillFilters(); renderSetups(); renderBacktest(); refreshLive(true);
+  zoneToday(); renderBanner(); renderVerdict(); renderPulse(); fillFilters(); renderSetups(); renderBacktest(); refreshLive(true);
 }
 
 // ---- pulse ----
@@ -453,7 +478,7 @@ function renderSetups() {
       sh = Math.min(sh, Math.floor(acct / s.entry));
       return `<tr class="srow" data-t="${esc(s.ticker)}" data-entry="${s.entry}" data-stop="${s.stop}">
         <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
-        <td class="tick"><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button></div></td>
+        <td class="tick"><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div class="btns" style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button> <button class="sm znBtn" data-i="${i}" title="Trading in the Zone mindset check">🧠 Mindset</button></div></td>
         <td>${oddsCell(s)}</td>
         <td>${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div></td>
         <td class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
@@ -462,9 +487,11 @@ function renderSetups() {
         <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
         <td class="num pos">${px(s.t1)}</td><td class="num pos">${px(s.t2)}</td>
         <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
-      </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>`;
+      </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>
+      <tr id="zn-${i}" hidden><td colspan="13" style="white-space:normal">${zoneBlock(s, { ticker: s.ticker, segment: s.segment })}</td></tr>`;
     }).join("")}</tbody>`;
   applyQuotes();
+  document.querySelectorAll(".znBtn").forEach(b => b.onclick = () => { const tr = $("#zn-" + b.dataset.i); tr.hidden = !tr.hidden; });
   document.querySelectorAll(".aiBtn").forEach(b => b.onclick = () => {
     const s = rows[+b.dataset.i], tr = $("#ai-" + b.dataset.i);
     if (!tr.hidden && tr.dataset.done) { tr.hidden = true; return; }
@@ -502,7 +529,7 @@ async function loadWatch(check = false) {
     <td class="num lpnl">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num lr">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
     <td class="num">${px(p.stop)}</td><td class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
     <td>${p.action ? `<span class="chip ${p.action.split(" ")[0]}">${esc(p.action)}</span>` : p.error ? `<span class="neg">${esc(p.error)}</span>` : ""}</td>
-    <td style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}</td>
+    <td style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}${p.action ? `<div class="zline">🧠 ${esc(zoneExit(p.action))}</div>` : ""}</td>
     <td><button class="sm revBtn" data-t="${esc(p.ticker)}" data-i="${i}">✨ AI review</button> <button class="sm delBtn" data-t="${esc(p.ticker)}">✕</button></td>
   </tr><tr id="rev-${i}" hidden><td colspan="10"><div class="ai"></div></td></tr>`).join("")}</tbody>`;
   applyQuotes();
@@ -712,6 +739,7 @@ function renderChart(d) {
     <div><small>Resistance (50-bar high)</small><b>${px(d.resistance)}</b></div>`;
   const v = d.verdict;
   $("#chartVerdict").hidden = false;
+  $("#chartZone").innerHTML = zoneBlock(st || null, { ticker: d.ticker, segment: st?.segment });
   $("#chartVerdict").innerHTML = `<span class="vbadge ${v.action}">${v.action}</span><div><b>Chart read</b> <span class="muted">(mechanical, from the indicators above)</span><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
   applyQuotes();
 }
@@ -725,6 +753,72 @@ function updateChartLive() {
   else { const el = $("#chartPx"); if (el) el.innerHTML = `${px(q.price)} <span class="sub">${q.session} ${pct(q.change_pct, 2)}</span>`; return; }
   cs.candles.update({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
   const el = $("#chartPx"); if (el) el.innerHTML = `${px(q.price)} <span class="sub">live ${pct(q.change_pct, 2)}</span>`;
+}
+
+// ---- Trading in the Zone (Mark Douglas) — concepts paraphrased, computed from each setup's own numbers ----
+const ZONE_DAILY = [
+  "Think in probabilities. Your job today is not to be right; it is to execute your edge the same way every time.",
+  "Define the risk before you enter, and accept it completely. A loss you planned for is a business expense, not a mistake.",
+  "You don't need to know what happens next to make money. You need an edge, a stop, and the discipline to follow both.",
+  "Every trade is unique. Yesterday's loss is not a reason to skip today's setup, and yesterday's win is not a reason to size up.",
+  "Consistency comes from rules, not from prediction. Take the setups your system gives you, and none that it doesn't.",
+  "Fear of being wrong and fear of missing out are the same problem: wanting this one trade to matter too much.",
+  "No setup means no trade. Sitting out is a position, and often the most disciplined one.",
+];
+function zoneToday() {
+  const dayIdx = Math.floor(Date.now() / 86400000) % ZONE_DAILY.length;
+  let extra = "";
+  if (scan?.regime && scan.regime.spy_above50 === false) extra = " Today the market is below its 50-day average, so the odds favour patience: trade smaller or not at all.";
+  $("#zoneToday").innerHTML = `“${esc(ZONE_DAILY[dayIdx])}”<span class="muted">${esc(extra)}</span>`;
+}
+function riskDollars() { const a = +$("#acct").value || +settings.account || 10000, r = +$("#risk").value || +settings.risk_pct || 1; return a * r / 100; }
+let zoneSeq = 0;
+function zoneBlock(s, ctx = {}) {
+  const lines = [];
+  if (s) {
+    const o = s.odds || {}, w = (o.win_rate || 0) / 100, risk$ = riskDollars();
+    if (o.trades) {
+      const wins = Math.round(20 * w);
+      lines.push(`<b>Think in a series:</b> in 20 trades like this, history suggests about <b>${wins} winners and ${20 - wins} losers</b> (avg ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R). You can't know which one this is, and you don't need to.`);
+    }
+    lines.push(`<b>Pre-accept the risk:</b> if the stop at <b>${px(s.stop)}</b> is hit you lose about <b>$${Math.round(risk$).toLocaleString()}</b> (1R). Decide now that this is acceptable; if it isn't, size down or skip.`);
+    if (s.grade === "A" || s.grade === "B") lines.push(`<b>Your edge:</b> a small statistical tilt. It only pays if you take every qualifying setup and honour every stop, including after a losing streak.`);
+    else if (s.grade === "C") lines.push(`<b>Marginal edge:</b> history was roughly break-even. Taking it is optional; skipping it is not a missed opportunity.`);
+    else if (s.grade === "D") lines.push(`<b>No edge:</b> similar setups lost money. Wanting a trade is not a reason to take one; skipping this is the disciplined choice.`);
+    else lines.push(`<b>Unknown edge:</b> too few similar trades to judge. Treat it as untested and size small, if at all.`);
+    lines.push(s.status === "Triggered today"
+      ? `<b>Don't chase:</b> it already triggered. If price runs far from the entry, the planned risk no longer fits; wait for the next setup instead of improvising.`
+      : `<b>Let the market come to you:</b> the entry is "buy above ${px(s.entry)}". Buying before that is acting on hope, not on your rule.`);
+  } else {
+    lines.push(`<b>No setup means no edge today.</b> Note the levels and let price prove itself. Sitting out is a position.`);
+    if (ctx.trend === "Downtrend") lines.push(`<b>Hope is not a strategy:</b> buying a downtrend because it "looks cheap" is predicting, not trading an edge.`);
+  }
+  if (scan?.regime && scan.regime.spy_above50 === false) lines.push(`<b>Conditions:</b> the market is below its 50-day average, where setups historically did worse. Following your regime rule is part of consistency.`);
+  if (ctx.segment === "penny") lines.push(`<b>Penny risk:</b> gaps can jump straight past a stop. Accept up front that a loss may exceed 1R, or don't take it.`);
+  const id = `z${++zoneSeq}`;
+  const checks = ["I know my entry, stop and position size before I click buy",
+    "I fully accept the loss if the stop is hit",
+    "This is a rule-based setup, not a feeling or a tip",
+    "I'm not trying to win back a previous loss",
+    "I'll take the next valid setup too, whatever happens with this one"];
+  return `<div class="zone"><h4>🧠 Trading in the Zone: mindset check</h4><ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul>
+    ${s ? `<div class="zchk" data-z="${id}">${checks.map(c => `<label><input type="checkbox"> ${esc(c)}</label>`).join("")}
+      <div class="zready muted" id="${id}">Tick all five before trading.</div></div>` : ""}
+    <div class="muted" style="font-size:11px;margin-top:4px">Concepts from Mark Douglas, <i>Trading in the Zone</i> (paraphrased).</div></div>`;
+}
+document.addEventListener("change", e => {
+  const box = e.target.closest(".zchk"); if (!box) return;
+  const all = [...box.querySelectorAll("input")].every(i => i.checked), out = $("#" + box.dataset.z);
+  out.className = "zready " + (all ? "pos" : "muted");
+  out.textContent = all ? "✓ Ready: trade the plan, not your feelings. The outcome of this one trade doesn't define you." : "Tick all five before trading.";
+});
+function zoneExit(action) {
+  return {
+    "EXIT": "Your exit rule exists for exactly this moment. Act on it without renegotiating; a planned loss is part of the edge.",
+    "TAKE PROFIT": "Taking profit by plan is consistency. Fear of leaving money on the table is the same emotion as fear of loss.",
+    "TIGHTEN": "Adjust the stop by your rule, not by hope or fear. Then let the market decide.",
+    "HOLD": "Nothing in your rules says act. Doing nothing is the disciplined choice; don't interfere with a working plan.",
+  }[action] || "";
 }
 
 // ---- ticker search ----
@@ -815,6 +909,7 @@ function renderSearch(r) {
       <div style="font-size:12px" class="muted">52-week range ${px(x.lo52)} – ${px(x.hi52)} · now at ${x.pos52 ?? "–"}% of range
         <div class="pos52"><i style="left:calc(${Math.max(0, Math.min(100, x.pos52 ?? 0))}% - 2px)"></i></div></div>
       <div class="tblx" style="margin-top:12px">${setupHtml}</div>
+      ${zoneBlock(best || null, { ticker: x.ticker, segment: x.segment, trend: x.trend })}
       <div class="row" style="margin-top:10px">
         <button class="sm" data-chart="${esc(x.ticker)}">📈 Chart</button>
         <button class="sm sAi" data-t="${esc(x.ticker)}" data-i="${i}">✨ AI analysis</button>
@@ -845,6 +940,7 @@ function renderSearch(r) {
   $("#acct").value = store.get("ta.acct", settings.account); $("#risk").value = store.get("ta.risk", settings.risk_pct);
   $("#liveOn").checked = store.get("ta.live", "1") === "1";
   $("#searchInput").value = store.get("ta.search", "");
+  zoneToday();
   loadModels();
   const s = await api("/api/scan/status");
   if (s.state === "running") pollScan(); else await loadScan();
