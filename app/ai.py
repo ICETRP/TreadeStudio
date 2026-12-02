@@ -11,6 +11,9 @@ GUARDRAILS = """Rules you must follow:
 - "grade" and "odds" come from similar past setups: A = clearly profitable history, B = profitable, C = break-even,
   D = lost money. "avg_r" is average profit per trade in multiples of the amount risked. Small "trades" counts mean
   low confidence: say so. Never present odds as a guarantee.
+- "boosters" (hot sector, volume surge, near 52-week high) improved results in past testing; "weak_sector" hurt.
+  If "earnings.days" is 0-10, warn that the report can gap past the stop. If the strategy edge is "Cold", say so
+  and recommend smaller size.
 - Be concise and plain-English. Use short headings and bullets.
 - Finish with a short "Mindset" section in the spirit of Mark Douglas's "Trading in the Zone", in your own words
   (never quote the book): think in probabilities over a series of trades, pre-accept the defined risk (the stop),
@@ -36,6 +39,7 @@ def brief(scan: dict) -> str:
                               "entry", "stop", "t1", "t2", "risk_pct", "rs_rank")} for s in scan["setups"][:15]]
     payload = {"data_as_of": scan["data_as_of"], "regime": scan["regime"], "segments": pulse,
                "top_setups_sorted_by_historical_odds": top, "what_mattered_in_past_year": scan.get("edge_factors"),
+               "strategy_edge_lately": scan.get("edge_health"),
                "backtest_by_strategy_and_segment": scan["backtest"]}
     return llm.chat(BRIEF_SYSTEM, "Write today's brief from this scan:\n" + json.dumps(payload, default=str))
 

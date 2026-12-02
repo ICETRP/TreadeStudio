@@ -38,6 +38,21 @@ shows A–B by default. Confidence: low < 50 similar trades, medium < 100, high 
 What mattered most in testing: market above its 50-day average and above-average volume; the old "score" did not
 separate winners from losers, so it is no longer used for ranking.
 
+**Research behind the boosters (Dec 2026, 8,213 simulated trades on 1,050 stocks, split into two halves of the year):**
+| Filter | 1st half | 2nd half | Used as |
+|---|---|---|---|
+| Baseline | +0.11R | −0.07R | — |
+| Sector in top 30% (1M) | +0.24R | −0.04R | 🔥 Hot sector badge |
+| Sector in bottom 30% | −0.06R | −0.11R | ⚠ Weak sector badge |
+| Relative volume > 1.5x | +0.22R | −0.04R | 📊 Volume badge |
+| Market up + near 52w high + volume | +0.25R | +0.01R | 🏔 Near-high badge |
+| Quiet squeeze breakouts (volume < 1x) | +0.03R | −0.07R | removed from the breakout rule |
+| Market above 50d / tight stops | mixed | mixed | not used as filters |
+No filter turned the losing second half (Aug–Nov 2026: about −0.22R per trade in the last 3 months) into a
+winner, so the app also shows **Strategy edge lately** (signals entered 30–90 days ago): Working / Mixed / Cold,
+and suggests 1.0x / 0.75x / 0.5x your normal risk. Earnings dates come from Yahoo; a 📅 badge turns red within
+10 days, and the Setups tab can hide those.
+
 **Exit signals (Watchlist):** stop hit, close below 50-day avg (exit) / 20-day avg (tighten), 1.5R and 3R reached,
 RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop that never goes below breakeven after 1.5R.
 

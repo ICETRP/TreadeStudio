@@ -200,3 +200,37 @@ def live_quotes(tickers: list[str]) -> dict[str, dict]:
                         q = None
                     _quotes[t] = {**(q or {"price": None}), "_ts": now}
     return {t: {k: v for k, v in _quotes[t].items() if k != "_ts"} for t in tickers if t in _quotes}
+
+
+# ---------------- earnings dates (holding through earnings = gap risk the stop can't control) ----------------
+def earnings_dates(tickers: list[str]) -> dict[str, str | None]:
+    """Next earnings date per ticker from Yahoo (best effort, parallel, cached for the day)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    cache = config.DATA_DIR / f"earnings_{date.today():%Y%m%d}.json"
+    have = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    todo = [t for t in dict.fromkeys(tickers) if t not in have]
+
+    def one(t):
+        try:
+            cal = yf.Ticker(t).calendar or {}
+            d = cal.get("Earnings Date")
+            d = d[0] if isinstance(d, list) and d else d
+            return t, d.isoformat() if hasattr(d, "isoformat") else None
+        except Exception:
+            return t, None
+
+    if todo:
+        with ThreadPoolExecutor(8) as ex:
+            have.update(dict(ex.map(one, todo)))
+        cache.write_text(json.dumps(have), encoding="utf-8")
+        for old in config.DATA_DIR.glob("earnings_*.json"):
+            if old != cache:
+                old.unlink(missing_ok=True)
+    return {t: have.get(t) for t in tickers}
+
+
+def days_until(iso: str | None) -> int | None:
+    if not iso:
+        return None
+    return (date.fromisoformat(iso[:10]) - date.today()).days

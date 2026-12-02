@@ -140,6 +140,42 @@ def _simulate(d: pd.DataFrame, i: int, sig: dict) -> tuple[float, int, int] | No
     return (c[last] - fill) / risk, last - start + 1, last
 
 
+def sector_ranks(frames, seg_df: pd.DataFrame, tickers: list[str]) -> dict[str, float]:
+    """Each sector's percentile (0..1) by median 1-month return within the segment today (sectors with 3+ stocks)."""
+    sec = seg_df.set_index("ticker")["sector"]
+    r = pd.Series({t: frames[t]["ret21"].iloc[-1] for t in tickers})
+    g = r.groupby(sec.reindex(r.index)).agg(["median", "size"])
+    g = g[g["size"] >= 3]
+    return g["median"].rank(pct=True).to_dict() if len(g) else {}
+
+
+def boosters(r, sector_pct: float | None) -> dict:
+    """Extra conditions that improved results in BOTH halves of the past year (see README: research)."""
+    return {"hot_sector": sector_pct is not None and sector_pct >= 0.7,
+            "weak_sector": sector_pct is not None and sector_pct <= 0.3,
+            "sector_pct": None if sector_pct is None else round(sector_pct * 100),
+            "volume_surge": bool(r.rel_vol > 1.5),
+            "near_high": bool(r.hi252 and r.Close >= 0.95 * r.hi252)}
+
+
+def booster_count(b: dict) -> int:
+    return int(b.get("hot_sector", False)) + int(b.get("volume_surge", False)) + int(b.get("near_high", False)) \
+        - int(b.get("weak_sector", False))
+
+
+def edge_health(tdf: pd.DataFrame, today: pd.Timestamp) -> dict:
+    """How the strategies' signals did recently: trades entered 30-90 days ago (all finished, no look-ahead)."""
+    d = pd.to_datetime(tdf["date"])
+    m = tdf[(d >= today - pd.Timedelta(days=90)) & (d < today - pd.Timedelta(days=30))]
+    if len(m) < 30:
+        return {"status": "Unknown", "trades": int(len(m))}
+    s = _bt_summary(m["r"].to_numpy())
+    status = "Working" if s["avg_r"] >= 0.1 else "Mixed" if s["avg_r"] >= -0.05 else "Cold"
+    by_strat = {k: _bt_summary(g["r"].to_numpy()) for k, g in m.groupby("strategy")}
+    return {**s, "status": status, "risk_factor": 1.0 if status == "Working" else 0.75 if status == "Mixed" else 0.5,
+            "window": "signals entered 30-90 days ago", "by_strategy": by_strat}
+
+
 def vol_band(rel_vol: float) -> str:
     return "low" if rel_vol < 1.0 else "normal" if rel_vol < 1.5 else "high"
 
@@ -156,6 +192,7 @@ def scan_segment(frames, seg: str, seg_df: pd.DataFrame, trades: list, mkt_up: p
     ranks = _rs_ranks(frames, tickers)
     meta = seg_df.set_index("ticker")
     today_up = bool(mkt_up.iloc[-1]) if len(mkt_up) else True
+    sector_rank = sector_ranks(frames, seg_df, tickers)
     setups = []
     for t in tickers:
         d = frames[t]
@@ -168,6 +205,7 @@ def scan_segment(frames, seg: str, seg_df: pd.DataFrame, trades: list, mkt_up: p
                 m = meta.loc[t]
                 setups.append({"ticker": t, "name": m["name"], "sector": m["sector"], "segment": seg,
                                "market_cap": float(m["market_cap"]), **sig,
+                               "boosters": boosters(rows[-1], sector_rank.get(m["sector"])),
                                "cond": {"strategy": name, "segment": seg, "market_up": today_up,
                                         "volume": vol_band(sig["rel_vol"]), "stop": risk_band(sig["risk_pct"])}})
             # backtest over the past ~year, one open trade at a time per ticker
@@ -177,7 +215,8 @@ def scan_segment(frames, seg: str, seg_df: pd.DataFrame, trades: list, mkt_up: p
                 if s:
                     res = _simulate(d, i, s)
                     if res:
-                        trades.append({"strategy": name, "segment": seg, "market_up": bool(up[i]),
+                        trades.append({"date": d.index[i].strftime("%Y-%m-%d"), "strategy": name, "segment": seg,
+                                       "market_up": bool(up[i]),
                                        "volume": vol_band(s["rel_vol"]), "stop": risk_band(s["risk_pct"]),
                                        "r": float(res[0]), "days": int(res[1])})
                         i = res[2] + 1
@@ -260,8 +299,17 @@ def _run(force: bool):
         tdf = pd.DataFrame(trades)
         tdf.to_json(TRADES_FILE, orient="records")
         attach_odds(setups, tdf)
+        _step("Checking earnings dates", 97)
+        worth = [s["ticker"] for s in setups if s["grade"] in ("A", "B", "C")][:80]
+        try:
+            earn = data.earnings_dates(worth)
+        except Exception:
+            earn = {}
+        for s in setups:
+            iso = earn.get(s["ticker"])
+            s["earnings"] = {"date": iso, "days": data.days_until(iso)}
         order = {"A": 0, "B": 1, "C": 2, "?": 3, "D": 4}
-        setups.sort(key=lambda s: (order[s["grade"]], -s["odds"].get("avg_r", -9), -s["score"]))
+        setups.sort(key=lambda s: (order[s["grade"]], -booster_count(s["boosters"]), -s["odds"].get("avg_r", -9), -s["score"]))
         backtest = {f"{k[0]}|{k[1]}": _bt_summary(g["r"].to_numpy(), g["days"].to_numpy())
                     for k, g in tdf.groupby(["strategy", "segment"])}
         by_market = {("up" if k else "down"): _bt_summary(g["r"].to_numpy())
@@ -275,6 +323,7 @@ def _run(force: bool):
             "regime": market_regime(frames), "pulse": pulse, "setups": setups,
             "backtest": backtest,
             "edge_factors": {"market": by_market, "volume": by_volume, "stop": by_stop, "all": _bt_summary(tdf["r"].to_numpy())},
+            "edge_health": edge_health(tdf, spy.index[-1] if spy is not None else pd.Timestamp.today()),
             "strategies": strategies.STRATEGIES, "segments": data.SEGMENT_LABELS,
             "universe_size": len(uni), "scanned": sum(len(s) for s in segs.values()),
         }

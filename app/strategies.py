@@ -8,8 +8,8 @@ import math
 STRATEGIES = {
     "breakout": {
         "label": "Breakout",
-        "rule": "Uptrend (price > 50d > 200d avg) pressing on its 50-day high, after a volatility squeeze or on rising "
-                "volume. Entry just above the 50-day high; stop below the 10-day low or 2 ATR, whichever is tighter.",
+        "rule": "Uptrend (price > 50d > 200d avg) pressing on its 50-day high with at least normal volume. Entry just "
+                "above the 50-day high; stop below the 10-day low or 2 ATR, whichever is tighter.",
     },
     "pullback": {
         "label": "Pullback to trend",
@@ -67,7 +67,7 @@ def check_breakout(r, rs: float, segment: str) -> dict | None:
             return None                      # too extended, or a breakout nobody bought
         entry, status = r.Close, "Triggered today"
     else:                                    # coiling just under the high
-        if r.bb_width_rank > 0.35 and r.rel_vol < 1.0:
+        if r.rel_vol < 1.0:  # research: quiet coils without volume did worse in both halves of the year
             return None
         entry, status = trig * 1.002, "Buy above"
     stop = max(r.lo10, entry - 2 * r.atr)

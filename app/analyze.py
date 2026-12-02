@@ -40,6 +40,19 @@ def _rs_rank(ticker_ret63: float, segment: str, frames: dict, segs: dict) -> flo
     return sum(p <= ticker_ret63 / 100 for p in peers) / len(peers)
 
 
+def _sector_pct(sector: str | None, segment: str, frames: dict, segs: dict) -> float | None:
+    if not sector or segment not in segs:
+        return None
+    sdf = segs[segment]
+    tk = [t for t in sdf["ticker"] if t in frames and len(frames[t]) > 30]
+    if not tk:
+        return None
+    ret21 = {t: frames[t]["Close"].iloc[-1] / frames[t]["Close"].iloc[-22] - 1 for t in tk}
+    g = pd.Series(ret21).groupby(sdf.set_index("ticker")["sector"].reindex(tk)).agg(["median", "size"])
+    g = g[g["size"] >= 3]
+    return float(g["median"].rank(pct=True).get(sector)) if sector in g.index else None
+
+
 def analyze(tickers: list[str]) -> dict:
     tickers = list(dict.fromkeys(tickers))[:MAX_TICKERS]
     uni = data.load_universe()
@@ -51,6 +64,10 @@ def analyze(tickers: list[str]) -> dict:
     trades = scanner.load_trades()
     scan = scanner.latest() or {}
     labels = {k: v["label"] for k, v in strategies.STRATEGIES.items()}
+    try:
+        earn = data.earnings_dates(tickers)
+    except Exception:
+        earn = {}
 
     results, not_found = [], []
     for t in tickers:
@@ -64,13 +81,15 @@ def analyze(tickers: list[str]) -> dict:
         seg = classify(m, float(r.Close))
         rs = _rs_rank(r.ret63, seg, frames, segs)
         rows = list(d.itertuples())
+        sec_pct = _sector_pct(m["sector"] if m else None, seg, frames, segs)
+        boost = scanner.boosters(rows[-1], sec_pct)
 
         setups = []
         if len(d) >= 210:
             for name, check in strategies.CHECKS.items():
                 sig = check(rows[-1], rs, seg)
                 if sig:
-                    setups.append({**sig, "ticker": t, "segment": seg, "strategy_label": labels[name],
+                    setups.append({**sig, "ticker": t, "segment": seg, "strategy_label": labels[name], "boosters": boost,
                                    "cond": {"strategy": name, "segment": seg, "market_up": market_up,
                                             "volume": scanner.vol_band(sig["rel_vol"]),
                                             "stop": scanner.risk_band(sig["risk_pct"])}})
@@ -102,7 +121,8 @@ def analyze(tickers: list[str]) -> dict:
                 "breakout_above": _f(r.hi50_prev, 4), "pullback_zone": _f(r.ema21, 4),
                 "sma50": _f(r.sma50, 4), "sma200": _f(r.sma200, 4), "recent_low_10d": _f(r.lo10, 4),
             },
-            "setups": setups,
+            "setups": setups, "boosters": boost,
+            "earnings": {"date": earn.get(t), "days": data.days_until(earn.get(t))},
         })
     return {"market_up": market_up, "results": results, "not_found": not_found,
             "graded": trades is not None, "data_as_of": scan.get("data_as_of")}
