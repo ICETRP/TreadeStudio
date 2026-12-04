@@ -144,6 +144,7 @@
   .bdg { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--neutral-soft); color: var(--muted); white-space: nowrap; }
   .bdg.good { background: var(--up-soft); color: var(--up); } .bdg.bad { background: var(--down-soft); color: var(--down); }
   .bdg.warn { background: var(--warn-soft); color: var(--warn); }
+  .banner.stale { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -187,6 +188,7 @@
     </span>
   </div>
 
+  <div id="staleBanner"></div>
   <div id="banner"></div>
 
   <!-- MARKET PULSE -->
@@ -368,7 +370,7 @@ async function loadScan() {
   $("#asOf").textContent = `Data as of close ${r.data_as_of} · scanned ${r.scanned} of ${r.universe_size.toLocaleString()} US stocks · ${new Date(r.generated_at).toLocaleString()}`;
   const g = r.regime;
   $("#regime").innerHTML = `<span class="chip ${esc(g.label)}">Market: ${esc(g.label)}</span> <span class="muted">SPY ${fmt(g.spy)} (${g.spy_ret21 > 0 ? "+" : ""}${fmt(g.spy_ret21, 1)}% 1M) · ${g.spy_above50 ? "above" : "below"} 50d · ${g.spy_above200 ? "above" : "below"} 200d · VIX ${fmt(g.vix, 1)}</span>`;
-  zoneToday(); renderBanner(); renderVerdict(); renderRiskHint(); renderPulse(); fillFilters(); renderSetups(); renderBacktest(); refreshLive(true);
+  zoneToday(); renderBanner(); renderVerdict(); renderRiskHint(); checkFreshness(); renderPulse(); fillFilters(); renderSetups(); renderBacktest(); refreshLive(true);
 }
 
 // ---- pulse ----
@@ -593,6 +595,28 @@ function renderBacktest() {
   $("#rules").innerHTML = Object.values(scan.strategies).map(v => `<p><b>${esc(v.label)}:</b> ${esc(v.rule)}</p>`).join("") +
     `<p><b>Targets:</b> Target 1 = 1.5× risk (take partial profit, move stop to breakeven), Target 2 = 3× risk. <b>Shares</b> = account × risk% ÷ (entry − stop), capped at the account size.</p>`;
 }
+
+// ---- freshness: warn when results are from an older session; pick up automatic scans ----
+function renderStale(st) {
+  const el = $("#staleBanner");
+  if (!st || !st.stale || st.state === "running") { el.innerHTML = ""; return; }
+  const asOf = st.data_as_of ? `the close of <b>${esc(st.data_as_of)}</b>` : "no scan yet";
+  el.innerHTML = `<div class="banner stale">⏳ These setups are from ${asOf}; the latest session is <b>${esc(st.expected_session)}</b>.
+    Setups change every day. <button class="sm" id="staleScan">↻ Scan now</button>
+    <span style="font-size:12px">(The app also scans automatically ${esc(st.auto_scan)}.)</span></div>`;
+  $("#staleScan").onclick = () => $("#scanBtn").click();
+}
+async function checkFreshness() {
+  try {
+    const st = await api("/api/scan/status");
+    if (st.state === "running" && $("#scanState").hidden) pollScan();   // an automatic scan started
+    // newer results on the server than on screen (e.g. an automatic scan finished between checks) -> reload
+    if (st.state !== "running" && scan && st.data_as_of && (st.data_as_of !== scan.data_as_of
+        || (st.finished && st.finished > scan.generated_at))) { await loadScan(); return; }
+    renderStale(st);
+  } catch {}
+}
+setInterval(checkFreshness, 60000);
 
 // ---- live prices ----
 const LIVE_MS = 10000, CLOSED_MS = 60000;

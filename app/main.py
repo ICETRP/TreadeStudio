@@ -13,6 +13,12 @@ from pydantic import BaseModel
 from . import ai, analyze, charts, config, data, llm, scanner, strategies
 
 app = FastAPI(title="Trading Agent")
+
+
+@app.on_event("startup")
+def _start_auto_scans():
+    if os.getenv("AUTO_SCAN", "1") != "0":
+        threading.Thread(target=scanner.auto_scan_loop, daemon=True).start()
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 
 APP_USERNAME = os.getenv("APP_USERNAME", "admin")
@@ -97,7 +103,7 @@ def start_scan(force: bool = False):
 
 @app.get("/api/scan/status")
 def scan_status():
-    return scanner.status()
+    return {**scanner.status(), **scanner.freshness()}
 
 
 @app.get("/api/scan")

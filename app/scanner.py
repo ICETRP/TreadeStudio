@@ -345,3 +345,50 @@ def frame_for(ticker: str) -> pd.DataFrame:
 
 def load_trades() -> pd.DataFrame | None:
     return pd.read_json(TRADES_FILE, orient="records") if TRADES_FILE.exists() else None
+
+
+# ---------------- automatic scans (results never go stale) ----------------
+import time as _time
+from datetime import date as _date, time as _dtime, timedelta as _td
+
+AUTO_SCAN_AFTER = _dtime(16, 20)   # New York time: 20 min after the close, once Yahoo has the final daily bar
+_auto_done: set = set()            # (kind, day) attempts, so a holiday or an error can't trigger endless rescans
+
+
+def expected_session(now=None) -> _date:
+    """Date of the most recent US session whose close should already be in the data (holidays not handled)."""
+    now = now or datetime.now(data._NY)
+    d = now.date()
+    if now.weekday() >= 5 or now.time() < _dtime(16, 0):
+        d -= _td(days=1)
+    while d.weekday() >= 5:
+        d -= _td(days=1)
+    return d
+
+
+def freshness() -> dict:
+    scan = latest()
+    exp = expected_session()
+    as_of = scan.get("data_as_of") if scan else None
+    return {"data_as_of": as_of, "expected_session": exp.isoformat(),
+            "stale": as_of is None or as_of < exp.isoformat(),
+            "auto_scan": f"weekdays after {AUTO_SCAN_AFTER:%H:%M} New York time, and on startup if results are old"}
+
+
+def auto_scan_loop():
+    """Background loop: catch up when results are old, and rescan after every close with fresh downloads."""
+    _time.sleep(20)  # let the server finish starting
+    while True:
+        try:
+            now = datetime.now(data._NY)
+            f = freshness()
+            if f["stale"] and _status["state"] != "running":
+                after_close = now.weekday() < 5 and now.time() >= AUTO_SCAN_AFTER
+                kind = ("close", now.date()) if after_close else ("catchup", now.date())
+                if kind not in _auto_done:
+                    _auto_done.add(kind)
+                    # after the close, force fresh downloads: today's cache may hold pre-close prices
+                    start(force=after_close)
+        except Exception:
+            traceback.print_exc()
+        _time.sleep(600)  # check every 10 minutes

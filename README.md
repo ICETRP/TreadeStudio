@@ -56,6 +56,14 @@ and suggests 1.0x / 0.75x / 0.5x your normal risk. Earnings dates come from Yaho
 **Exit signals (Watchlist):** stop hit, close below 50-day avg (exit) / 20-day avg (tighten), 1.5R and 3R reached,
 RSI > 75, MACD turning down, heavy-volume down day. Suggests a trailing stop that never goes below breakeven after 1.5R.
 
+## Automatic scans
+Setups come from the latest scan, so they only change when a scan runs. The server now scans by itself:
+- on startup, if the results are older than the latest completed session;
+- every weekday after 16:20 New York time (fresh downloads, so the final daily bar is used).
+At most one automatic run of each kind per day (US holidays are not on the calendar, so nothing loops).
+The page shows a yellow "these setups are from the close of …" warning when results are old, and reloads by
+itself when a newer scan finishes. Set `AUTO_SCAN=0` to turn this off. Clicking **Run scan** still works anytime.
+
 ## Live prices (every 10 s)
 - The header shows SPY live; Setups and Watchlist update price, today's change, distance to entry
   ("✓ Entry reached" / "Below stop: skip") and live P/L and R. Toggle with **Live prices (10s)**.
