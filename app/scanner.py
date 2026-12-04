@@ -408,8 +408,9 @@ def freshness() -> dict:
     scan = latest()
     exp = expected_session()
     as_of = scan.get("data_as_of") if scan else None
-    return {"data_as_of": as_of, "expected_session": exp.isoformat(),
-            "stale": as_of is None or as_of < exp.isoformat(),
+    outdated_rules = bool(scan) and set(scan.get("strategies", {})) != set(strategies.STRATEGIES)
+    return {"data_as_of": as_of, "expected_session": exp.isoformat(), "outdated_rules": outdated_rules,
+            "stale": as_of is None or as_of < exp.isoformat() or outdated_rules,
             "auto_scan": f"weekdays after {AUTO_SCAN_AFTER:%H:%M} New York time, and on startup if results are old"}
 
 

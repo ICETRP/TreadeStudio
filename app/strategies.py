@@ -14,15 +14,15 @@ MAX_RISK_PCT = {"penny": 18.0}  # wider stops tolerated for pennies; everyone el
 DEFAULT_MAX_RISK_PCT = 12.0
 
 STRATEGIES = {
-    "breakout": {"label": "Breakout", "book": "Agent core rules", "author": "",
+    "breakout": {"label": "Breakout", "book": "Trading Agent core rules (not from a specific book)", "author": "",
                  "rule": "Uptrend (price > 50d > 200d avg) pressing on its 50-day high with at least normal volume. Entry just "
                          "above the 50-day high; stop below the 10-day low or 2 ATR, whichever is tighter.",
                  "exit": "rr"},
-    "pullback": {"label": "Pullback to trend", "book": "Agent core rules", "author": "",
+    "pullback": {"label": "Pullback to trend", "book": "Trading Agent core rules (not from a specific book)", "author": "",
                  "rule": "Strong uptrend (20d > 50d > 200d avg) that dipped to its 21-day EMA and is holding it, RSI 38-60. "
                          "Entry above today's high; stop under the 5-day low / 50-day avg.",
                  "exit": "rr"},
-    "momentum": {"label": "Momentum leader", "book": "Agent core rules", "author": "",
+    "momentum": {"label": "Momentum leader", "book": "Trading Agent core rules (not from a specific book)", "author": "",
                  "rule": "Top 15% relative strength in its segment over 3 months, all averages stacked, within 7% of the "
                          "52-week high and not overbought. Entry above today's high; stop 2 ATR or under the 20-day avg.",
                  "exit": "rr"},
@@ -85,8 +85,8 @@ def _plan(strategy: str, r, entry: float, stop: float, status: str, rs: float, s
     if risk <= 0:
         return None
     risk_pct = risk / entry * 100
-    if risk_pct > MAX_RISK_PCT.get(segment, DEFAULT_MAX_RISK_PCT):
-        return None
+    max_risk = MAX_RISK_PCT.get(segment, DEFAULT_MAX_RISK_PCT)
+    too_wide = risk_pct > max_risk   # rule says skip; the levels are still shown so you can see why
     exit_kind = STRATEGIES[strategy]["exit"]
     if exit_kind == "rr":
         t2v = entry + T2_R * risk
@@ -105,7 +105,8 @@ def _plan(strategy: str, r, entry: float, stop: float, status: str, rs: float, s
         "price": round(r.Close, 4), "entry": round(entry, 4), "stop": round(stop, 4),
         "t1": round(t1v, 4), "t2": round(t2v, 4) if t2v else None,
         "exit": exit_kind, "exit_rule": EXIT_TEXT[exit_kind], "entry_at_close": entry_at_close,
-        "risk_pct": round(risk_pct, 2), "atr": round(r.atr, 4), "rsi": round(r.rsi, 1),
+        "risk_pct": round(risk_pct, 2), "too_wide": too_wide, "max_risk_pct": max_risk,
+        "atr": round(r.atr, 4), "rsi": round(r.rsi, 1),
         "rel_vol": round(r.rel_vol, 2), "rs_rank": round(rs * 100), "ret21": round(r.ret21, 1),
         "ret63": round(r.ret63, 1),
     }
@@ -125,7 +126,7 @@ class _Checks:
 
     def result(self, plan_fn=None) -> dict:
         plan = plan_fn() if plan_fn and (self.ok or self.full) else None
-        return {"conds": self.items, "qualifies": self.ok and plan is not None, "plan": plan}
+        return {"conds": self.items, "qualifies": self.ok and plan is not None and not plan["too_wide"], "plan": plan}
 
 
 def _p(x):
@@ -284,6 +285,7 @@ def playbook(r, rs: float, segment: str) -> list[dict]:
         res = ev(r, rs, segment, full=True)
         meta = STRATEGIES[key]
         out.append({"strategy": key, "label": meta["label"], "book": meta["book"], "author": meta["author"],
+                    "all_conditions_met": all(ok for _, ok in res["conds"]),
                     "qualifies": res["qualifies"], "met": sum(ok for _, ok in res["conds"]), "total": len(res["conds"]),
                     "conds": [{"label": l, "ok": ok} for l, ok in res["conds"]], "plan": res["plan"],
                     "exit_rule": EXIT_TEXT[meta["exit"]]})

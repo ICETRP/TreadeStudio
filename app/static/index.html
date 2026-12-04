@@ -151,7 +151,8 @@
   .pb summary { cursor: pointer; padding: 7px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; list-style: none; }
   .pb summary::-webkit-details-marker { display: none; }
   .pb .body { padding: 4px 12px 10px; font-size: 13px; }
-  .pb .cond { display: flex; gap: 6px; } .pb .cond.ok { color: var(--up); } .pb .cond.no { color: var(--muted); }
+  .pb .cond { display: flex; gap: 6px; } .pb .cond.ok { color: var(--up); } .pb .cond.no { color: var(--down); }
+  .pb .cond.ok b, .pb .cond.no b { font-weight: 800; }
   .meter { width: 60px; height: 6px; background: var(--neutral-soft); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; }
   .meter i { display: block; height: 100%; background: var(--accent); }
   .ranges button.live { border-color: var(--down); color: var(--down); font-weight: 700; }
@@ -1029,7 +1030,7 @@ function zoneExit(action) {
 }
 
 // ---- ticker search ----
-let universe = null, acIdx = -1, lastSearch = null;
+let universe = null, acIdx = -1, lastSearch = null, acSuppressUntil = 0;
 async function loadUniverse() { if (!universe) { try { universe = await api("/api/universe"); } catch { universe = []; } } return universe; }
 function showTab(v) { document.querySelector(`.tabs button[data-v="${v}"]`).click(); }
 const lastToken = v => (v.match(/[^\s,;]*$/) || [""])[0];
@@ -1038,6 +1039,7 @@ $("#searchInput").addEventListener("input", async () => {
   const tok = lastToken($("#searchInput").value).toUpperCase(), ac = $("#ac");
   if (!tok) { ac.hidden = true; return; }
   const u = await loadUniverse();
+  if (Date.now() < acSuppressUntil || document.activeElement !== $("#searchInput")) return;  // search already submitted
   const starts = u.filter(([t]) => t.startsWith(tok));
   const named = tok.length >= 2 ? u.filter(([t, n]) => !t.startsWith(tok) && n.toUpperCase().includes(tok)) : [];
   const hits = [...starts, ...named].slice(0, 8);
@@ -1061,7 +1063,7 @@ $("#searchInput").addEventListener("keydown", e => {
 });
 $("#searchInput").addEventListener("blur", () => setTimeout(() => $("#ac").hidden = true, 150));
 $("#searchForm").onsubmit = e => {
-  e.preventDefault(); $("#ac").hidden = true;
+  e.preventDefault(); $("#ac").hidden = true; acSuppressUntil = Date.now() + 1500;
   const q = $("#searchInput").value.replace(/[\s,;]+$/, "");
   if (q.trim()) runSearch(q);
 };
@@ -1075,29 +1077,73 @@ async function runSearch(q) {
     refreshLive(true);
   } catch (e) { $("#searchInfo").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
 }
+function pbSource(pb) {
+  return pb.author ? `📖 <i>${esc(pb.book)}</i> · ${esc(pb.author)}` : `🛠 ${esc(pb.book || "Trading Agent core rules")}`;
+}
+function oddsText(o, grade) {
+  if (!o?.trades) return `<span class="muted">not enough history to grade</span>`;
+  const cls = o.avg_r > 0 ? "pos" : o.avg_r < 0 ? "neg" : "";
+  return `<b class="${cls}">${o.win_rate}% win · ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R</b> over ${o.trades} similar trades · grade <b class="${grade === "A" || grade === "B" ? "pos" : grade === "D" ? "neg" : ""}">${esc(grade || "?")}</b>`;
+}
 function playbookHtml(x) {
   if (!x.playbook?.length) return "";
   const acct = +$("#acct").value || +settings.account || 10000, riskPct = +$("#risk").value || +settings.risk_pct || 1;
   const items = x.playbook.map(pb => {
     const pl = pb.plan, o = pb.odds || {};
     const pctMet = Math.round(pb.met / Math.max(pb.total, 1) * 100);
-    const sh = pl ? Math.min(Math.floor(acct * riskPct / 100 / (pl.entry - pl.stop)), Math.floor(acct / pl.entry)) : 0;
-    const head = pb.qualifies
-      ? `<span class="chip up">✓ Qualifies</span>`
+    const sh = pl && !pl.too_wide ? Math.min(Math.floor(acct * riskPct / 100 / (pl.entry - pl.stop)), Math.floor(acct / pl.entry)) : 0;
+    const head = pb.qualifies ? `<span class="chip up">✓ Qualifies</span>`
+      : pb.all_conditions_met && pl?.too_wide ? `<span class="chip down">✗ Stop too wide</span>`
       : `<span class="chip">Not yet · ${pb.met}/${pb.total}</span><span class="meter"><i style="width:${pctMet}%"></i></span>`;
-    const levels = pl ? `<div style="margin-top:6px"><b>${pb.qualifies ? "Plan" : "Plan if it qualifies"}:</b>
+    let levels;
+    if (!pl) levels = `<div class="sub" style="margin-top:6px">No levels: the rule can't place an entry and stop until the missing conditions pass.</div>`;
+    else if (pl.too_wide) levels = `<div style="margin-top:6px"><b class="neg">Skip: the stop would be ${fmt(pl.risk_pct, 1)}% below the entry (rule maximum ${fmt(pl.max_risk_pct, 0)}%).</b>
+        <div class="sub">Levels the rule would use: buy above ${px(pl.entry)} · stop ${px(pl.stop)}. A stop this far away means the risk per share is too large for a sound trade.</div></div>`;
+    else levels = `<div style="margin-top:6px"><b>${pb.qualifies ? "Plan" : "Plan if it qualifies"}:</b>
         ${pl.entry_at_close ? "buy at the close" : "buy above"} <b>${px(pl.entry)}</b> · stop <b class="neg">${px(pl.stop)}</b> (-${fmt(pl.risk_pct, 1)}%)
         · ${pl.t2 != null ? `T1 <b class="pos">${px(pl.t1)}</b> · T2 <b class="pos">${px(pl.t2)}</b>` : `first milestone <b class="pos">${px(pl.t1)}</b>`}
-        · ${sh > 0 ? `${sh} shares` : ""}<div class="sub">Exit: ${esc(pb.exit_rule)}</div>
-        ${o.trades ? `<div class="sub">This strategy historically (similar conditions): <b>${o.win_rate}% win · ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R</b> over ${o.trades} trades · grade ${esc(pb.grade || "?")}</div>` : ""}</div>`
-      : `<div class="sub" style="margin-top:6px">No valid levels yet (needs the missing conditions, or the stop would be too wide).</div>`;
-    return `<details ${pb.qualifies ? "open" : ""}><summary>${pb.grade && pb.qualifies ? `<span class="grade ${pb.grade === "?" ? "Q" : pb.grade}" style="width:22px;height:22px;font-size:11px">${pb.grade}</span>` : ""}
-        <b>${esc(pb.label)}</b>${head}${pb.author ? `<span class="book">${esc(pb.book)} · ${esc(pb.author)}</span>` : ""}</summary>
-      <div class="body">${pb.conds.map(c => `<div class="cond ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"} ${esc(c.label)}</div>`).join("")}${levels}</div></details>`;
+        ${sh > 0 ? `· ${sh} shares` : ""}<div class="sub">Exit: ${esc(pb.exit_rule)}</div>
+        <div class="sub">This strategy historically (similar conditions): ${oddsText(o, pb.grade)}</div></div>`;
+    return `<details ${pb.qualifies ? "open" : ""}><summary>${pb.qualifies && pb.grade ? `<span class="grade ${pb.grade === "?" ? "Q" : pb.grade}" style="width:22px;height:22px;font-size:11px">${pb.grade}</span>` : ""}
+        <b>${esc(pb.label)}</b>${head}<span class="book">${pbSource(pb)}</span></summary>
+      <div class="body">${pb.conds.map(c => `<div class="cond ${c.ok ? "ok" : "no"}"><b>${c.ok ? "✓" : "✗"}</b> ${c.ok ? esc(c.label) : `<b>${esc(c.label)}</b>`}</div>`).join("")}${levels}</div></details>`;
   }).join("");
   const q = x.playbook.filter(p => p.qualifies).length;
   return `<div class="pb"><h3 style="margin:6px 0 2px">📚 Strategy playbook: ${q} of ${x.playbook.length} strategies qualify</h3>
-    <div class="sub">Each rule checked on ${esc(x.ticker)} with its entry, stop and exit. Click a strategy for details.</div>${items}</div>`;
+    <div class="sub">Each rule checked on ${esc(x.ticker)}, with its source, entry, stop and exit. Green ✓ = condition met, red ✗ = missing. Click a strategy for details.</div>
+    ${items}${playbookConclusion(x)}</div>`;
+}
+// short, rule-based conclusion (no AI): what qualifies, the best plan, what's close, and the warnings
+function playbookConclusion(x) {
+  const order = { A: 0, B: 1, C: 2, "?": 3, D: 4 };
+  const quals = x.playbook.filter(p => p.qualifies).sort((a, b) => (order[a.grade] ?? 3) - (order[b.grade] ?? 3) || (b.odds?.avg_r ?? -9) - (a.odds?.avg_r ?? -9));
+  const good = quals.filter(p => p.grade === "A" || p.grade === "B");
+  const best = good[0] || quals[0];
+  const wide = x.playbook.filter(p => !p.qualifies && p.all_conditions_met && p.plan?.too_wide);
+  const oneAway = x.playbook.filter(p => !p.qualifies && !p.all_conditions_met && p.total - p.met === 1);
+  const lines = [];
+  if (quals.length) lines.push(`<b class="pos">✓ Qualifies (${quals.length}):</b> ${quals.map(p => `${esc(p.label)} <span class="muted">(grade ${esc(p.grade || "?")}${p.odds?.trades ? `, ${p.odds.avg_r > 0 ? "+" : ""}${fmt(p.odds.avg_r, 2)}R` : ""})</span>`).join(", ")}`);
+  else lines.push(`<b class="neg">✗ No strategy qualifies today.</b>`);
+  if (best && best.plan) {
+    const pl = best.plan;
+    lines.push(`<b>Best-odds plan: ${esc(best.label)}</b> <span class="muted">(${best.author ? esc(best.author) : "core rules"})</span>: ${pl.entry_at_close ? "buy at the close" : "buy above"} <b>${px(pl.entry)}</b>, stop <b class="neg">${px(pl.stop)}</b> (-${fmt(pl.risk_pct, 1)}%), ${pl.t2 != null ? `targets <b class="pos">${px(pl.t1)} / ${px(pl.t2)}</b>` : `${esc(pl.exit_rule)}`}.`);
+  }
+  if (wide.length) lines.push(`<b class="neg">All conditions met but stop too wide:</b> ${wide.map(p => `${esc(p.label)} (${fmt(p.plan.risk_pct, 0)}%)`).join(", ")}. Wait for a tighter base.`);
+  if (oneAway.length) lines.push(`<b>One condition away:</b> ${oneAway.map(p => `${esc(p.label)} <span class="neg">(${esc(p.conds.find(c => !c.ok)?.label || "")})</span>`).join("; ")}.`);
+  const warn = [];
+  if (earnSoon(x.earnings)) warn.push(`earnings ${x.earnings.days === 0 ? "today" : `in ${x.earnings.days} days`}`);
+  if (x.boosters?.weak_sector) warn.push("weak sector");
+  if (x.segment === "penny") warn.push("penny stock (gap risk)");
+  if (scan?.regime && scan.regime.spy_above50 === false) warn.push("market below its 50-day avg");
+  if (scan?.edge_health?.status === "Cold") warn.push("strategy edge cold lately (use smaller size)");
+  if (warn.length) lines.push(`<b class="neg">⚠ Watch out:</b> ${warn.map(esc).join(" · ")}.`);
+  const plus = [];
+  if (x.boosters?.hot_sector) plus.push("hot sector"); if (x.boosters?.volume_surge) plus.push(`volume ${fmt(x.rel_vol, 1)}x`); if (x.boosters?.near_high) plus.push("near 52-week high");
+  if (plus.length) lines.push(`<b class="pos">＋ In its favour:</b> ${plus.join(" · ")}.`);
+  const bottom = good.length ? `<b class="pos">Bottom line: a rule-based long setup with positive history exists (${esc(good[0].label)}, grade ${esc(good[0].grade)}).</b> Only act at the entry level, place the stop, and size by your risk.`
+    : quals.length ? `<b>Bottom line: rules qualify, but their history here is weak or unproven.</b> Optional at small size, or wait.`
+    : `<b class="neg">Bottom line: no trade today.</b> Keep it on watch for the levels above.`;
+  return `<div class="zone" style="margin-top:10px"><h4>🧾 Summary</h4><ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul><div>${bottom}</div></div>`;
 }
 function chipYN(v, label) { return v == null ? "" : `<span class="chip ${v ? "up" : "down"}">${v ? "above" : "below"} ${label}</span>`; }
 function renderSearch(r) {
