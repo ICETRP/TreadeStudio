@@ -87,7 +87,7 @@ def _app_levels(ticker: str) -> dict:
         setups = [s for s in scan.get("setups", []) if s["ticker"] == ticker]
         if setups:
             s = setups[0]  # already sorted best grade first
-            out["setup"] = {k: s.get(k) for k in ("strategy", "status", "grade", "odds", "entry", "stop", "t1", "t2",
+            out["setup"] = {k: s.get(k) for k in ("strategy", "status", "grade", "odds", "entry", "stop", "t1", "t2", "exit_rule",
                                                    "risk_pct", "segment", "name", "sector")}
             out["setup"]["strategy_label"] = scan["strategies"][s["strategy"]]["label"]
     wl_file = config.DATA_DIR / "watchlist.json"

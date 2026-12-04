@@ -145,6 +145,15 @@
   .bdg.good { background: var(--up-soft); color: var(--up); } .bdg.bad { background: var(--down-soft); color: var(--down); }
   .bdg.warn { background: var(--warn-soft); color: var(--warn); }
   .banner.stale { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); }
+  .book { font-size: 11px; color: var(--muted); font-style: italic; }
+  .pb { margin-top: 10px; }
+  .pb details { border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; background: var(--panel); }
+  .pb summary { cursor: pointer; padding: 7px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; list-style: none; }
+  .pb summary::-webkit-details-marker { display: none; }
+  .pb .body { padding: 4px 12px 10px; font-size: 13px; }
+  .pb .cond { display: flex; gap: 6px; } .pb .cond.ok { color: var(--up); } .pb .cond.no { color: var(--muted); }
+  .meter { width: 60px; height: 6px; background: var(--neutral-soft); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  .meter i { display: block; height: 100%; background: var(--accent); }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -442,6 +451,9 @@ function oddsCell(s) {
   return `<div class="odds"><b>${o.win_rate}% win</b> · <b class="${r >= 0 ? "pos" : "neg"}">${r > 0 ? "+" : ""}${fmt(r, 2)}R</b> avg · ${o.hit_t2}% hit T2
     <div title="Matched on: ${esc(o.matched_on)}">${o.trades} similar trades · ${confidence(o.trades)} confidence</div></div>${badgesHtml(s.boosters, s.earnings, s.rel_vol)}`;
 }
+function t2Cell(s) { return s.t2 != null ? px(s.t2) : `<span class="muted" style="font-size:11px" title="${esc(s.exit_rule || "")}">trail</span>`; }
+function stratLabel(key) { const m = scan?.strategies?.[key]; return m ? m.label : key; }
+function bookLine(key) { const m = scan?.strategies?.[key]; return m && m.author ? `${esc(m.book)} · ${esc(m.author)}` : ""; }
 function boostCount(b) { return b ? (+!!b.hot_sector) + (+!!b.volume_surge) + (+!!b.near_high) - (+!!b.weak_sector) : 0; }
 function earnSoon(e) { return e && e.days != null && e.days >= 0 && e.days <= 10; }
 function badgesHtml(b, e, relVol) {
@@ -523,12 +535,12 @@ function renderSetups() {
         <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
         <td class="tick"><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div class="btns" style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button> <button class="sm znBtn" data-i="${i}" title="Trading in the Zone mindset check">🧠 Mindset</button></div></td>
         <td>${oddsCell(s)}</td>
-        <td>${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div></td>
+        <td style="white-space:normal;min-width:150px">${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div>${bookLine(s.strategy) ? `<div class="book">${bookLine(s.strategy)}</div>` : ""}</td>
         <td class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
         <td class="num lp">${px(s.price)}</td>
         <td class="num"><b>${px(s.entry)}</b></td>
         <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
-        <td class="num pos">${px(s.t1)}</td><td class="num pos">${px(s.t2)}</td>
+        <td class="num pos">${px(s.t1)}</td><td class="num pos" title="${esc(s.exit_rule || "")}">${t2Cell(s)}</td>
         <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
       </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>
       <tr id="zn-${i}" hidden><td colspan="13" style="white-space:normal">${zoneBlock(s, { ticker: s.ticker, segment: s.segment })}</td></tr>`;
@@ -592,7 +604,8 @@ function renderBacktest() {
       const b = scan.backtest[`${k}|${s}`];
       return `<td>${b?.trades ? `${btCell(k + "|" + s)}<div class="muted" style="font-size:12px">${b.trades} trades · avg ${b.avg_r}R · ${b.avg_days}d hold</div>` : `<span class="muted">no trades</span>`}</td>`;
     }).join("")}</tr>`).join("")}</tbody>`;
-  $("#rules").innerHTML = Object.values(scan.strategies).map(v => `<p><b>${esc(v.label)}:</b> ${esc(v.rule)}</p>`).join("") +
+  $("#rules").innerHTML = Object.values(scan.strategies).map(v => `<p><b>${esc(v.label)}</b>${v.author ? ` <span class="book">(${esc(v.book)}, ${esc(v.author)})</span>` : ""}: ${esc(v.rule)}</p>`).join("") +
+    `<p class="muted" style="font-size:12px">Book strategies are the authors' published ideas re-expressed as daily-bar rules in our own words; fundamentals (such as earnings growth) are not checked.</p>` +
     `<p><b>Targets:</b> Target 1 = 1.5× risk (take partial profit, move stop to breakeven), Target 2 = 3× risk. <b>Shares</b> = account × risk% ÷ (entry − stop), capped at the account size.</p>`;
 }
 
@@ -769,7 +782,7 @@ function renderChart(d) {
   d.fib_levels.forEach(f => line(f.price, f.level === 0.5 ? "#e8b23e" : "#8aa0d6", `fib ${Math.round(f.level * 100)}%`, 1, LS.Dotted));
   line(d.resistance, "#e8b23e", "Resistance");
   const st = d.setup, pos = d.position;
-  if (st) { line(st.entry, "#4f8cff", "Entry", 2); line(st.stop, "#ef5a6f", "Stop", 2); line(st.t1, "#22c58b", "T1", 1); line(st.t2, "#22c58b", "T2", 2); }
+  if (st) { line(st.entry, "#4f8cff", "Entry", 2); line(st.stop, "#ef5a6f", "Stop", 2); line(st.t1, "#22c58b", "T1", 1); if (st.t2 != null) line(st.t2, "#22c58b", "T2", 2); }
   if (pos) { line(pos.entry, "#e6ebf5", "My entry", 2, LS.Solid); if (pos.stop) line(pos.stop, "#ef5a6f", "My stop", 2); }
 
   const last = d.candles[d.candles.length - 1], anchor = { time: last.time, value: last.close };
@@ -797,7 +810,7 @@ function renderChart(d) {
   $("#chartMeta").innerHTML = (st ? `
     <div><small>Entry (buy above)</small><b style="color:#4f8cff">${px(st.entry)}</b></div>
     <div><small>Stop-loss</small><b class="neg">${px(st.stop)}</b> <span class="muted">-${fmt(st.risk_pct, 1)}%</span></div>
-    <div><small>Target 1 / Target 2</small><b class="pos">${px(st.t1)} / ${px(st.t2)}</b></div>
+    <div><small>${st.t2 != null ? "Target 1 / Target 2" : "First milestone · exit"}</small><b class="pos">${px(st.t1)}${st.t2 != null ? " / " + px(st.t2) : ""}</b>${st.t2 == null ? `<div class="sub">${esc(st.exit_rule || "")}</div>` : ""}</div>
     <div><small>Historical odds</small><b>${o.trades ? `${o.win_rate}% win · ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R` : "–"}</b> <span class="muted">${o.trades || 0} trades</span></div>` : "") + `
     ${pos ? `<div><small>My entry / stop</small><b>${px(pos.entry)} / ${pos.stop ? px(pos.stop) : "auto"}</b></div>` : ""}
     <div><small>ATR (14), daily move</small><b>${px(d.atr)}</b> <span class="muted">${fmt(d.atr / d.last_close * 100, 1)}%</span></div>
@@ -851,7 +864,9 @@ function zoneBlock(s, ctx = {}) {
     else if (s.grade === "C") lines.push(`<b>Marginal edge:</b> history was roughly break-even. Taking it is optional; skipping it is not a missed opportunity.`);
     else if (s.grade === "D") lines.push(`<b>No edge:</b> similar setups lost money. Wanting a trade is not a reason to take one; skipping this is the disciplined choice.`);
     else lines.push(`<b>Unknown edge:</b> too few similar trades to judge. Treat it as untested and size small, if at all.`);
-    lines.push(s.status === "Triggered today"
+    lines.push(s.status === "Buy at close"
+      ? `<b>Follow the rule exactly:</b> this one buys at the close and sells on the first close above the 5-day average. Dip-buying feels wrong by design; the edge comes from doing it anyway, with the defined stop.`
+      : s.status === "Triggered today"
       ? `<b>Don't chase:</b> it already triggered. If price runs far from the entry, the planned risk no longer fits; wait for the next setup instead of improvising.`
       : `<b>Let the market come to you:</b> the entry is "buy above ${px(s.entry)}". Buying before that is acting on hope, not on your rule.`);
   } else {
@@ -936,6 +951,30 @@ async function runSearch(q) {
     refreshLive(true);
   } catch (e) { $("#searchInfo").innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
 }
+function playbookHtml(x) {
+  if (!x.playbook?.length) return "";
+  const acct = +$("#acct").value || +settings.account || 10000, riskPct = +$("#risk").value || +settings.risk_pct || 1;
+  const items = x.playbook.map(pb => {
+    const pl = pb.plan, o = pb.odds || {};
+    const pctMet = Math.round(pb.met / Math.max(pb.total, 1) * 100);
+    const sh = pl ? Math.min(Math.floor(acct * riskPct / 100 / (pl.entry - pl.stop)), Math.floor(acct / pl.entry)) : 0;
+    const head = pb.qualifies
+      ? `<span class="chip up">✓ Qualifies</span>`
+      : `<span class="chip">Not yet · ${pb.met}/${pb.total}</span><span class="meter"><i style="width:${pctMet}%"></i></span>`;
+    const levels = pl ? `<div style="margin-top:6px"><b>${pb.qualifies ? "Plan" : "Plan if it qualifies"}:</b>
+        ${pl.entry_at_close ? "buy at the close" : "buy above"} <b>${px(pl.entry)}</b> · stop <b class="neg">${px(pl.stop)}</b> (-${fmt(pl.risk_pct, 1)}%)
+        · ${pl.t2 != null ? `T1 <b class="pos">${px(pl.t1)}</b> · T2 <b class="pos">${px(pl.t2)}</b>` : `first milestone <b class="pos">${px(pl.t1)}</b>`}
+        · ${sh > 0 ? `${sh} shares` : ""}<div class="sub">Exit: ${esc(pb.exit_rule)}</div>
+        ${o.trades ? `<div class="sub">This strategy historically (similar conditions): <b>${o.win_rate}% win · ${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R</b> over ${o.trades} trades · grade ${esc(pb.grade || "?")}</div>` : ""}</div>`
+      : `<div class="sub" style="margin-top:6px">No valid levels yet (needs the missing conditions, or the stop would be too wide).</div>`;
+    return `<details ${pb.qualifies ? "open" : ""}><summary>${pb.grade && pb.qualifies ? `<span class="grade ${pb.grade === "?" ? "Q" : pb.grade}" style="width:22px;height:22px;font-size:11px">${pb.grade}</span>` : ""}
+        <b>${esc(pb.label)}</b>${head}${pb.author ? `<span class="book">${esc(pb.book)} · ${esc(pb.author)}</span>` : ""}</summary>
+      <div class="body">${pb.conds.map(c => `<div class="cond ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"} ${esc(c.label)}</div>`).join("")}${levels}</div></details>`;
+  }).join("");
+  const q = x.playbook.filter(p => p.qualifies).length;
+  return `<div class="pb"><h3 style="margin:6px 0 2px">📚 Strategy playbook: ${q} of ${x.playbook.length} strategies qualify</h3>
+    <div class="sub">Each rule checked on ${esc(x.ticker)} with its entry, stop and exit. Click a strategy for details.</div>${items}</div>`;
+}
 function chipYN(v, label) { return v == null ? "" : `<span class="chip ${v ? "up" : "down"}">${v ? "above" : "below"} ${label}</span>`; }
 function renderSearch(r) {
   const n = r.results.length;
@@ -953,7 +992,7 @@ function renderSearch(r) {
           <td>${esc(s.strategy_label)}<div class="sub">${esc(s.status)}</div></td>
           <td>${o.trades ? `${o.win_rate}% · <span class="${o.avg_r >= 0 ? "pos" : "neg"}">${o.avg_r > 0 ? "+" : ""}${fmt(o.avg_r, 2)}R</span><div class="sub">${o.trades} similar</div>` : "–"}</td>
           <td class="num"><b>${px(s.entry)}</b></td><td class="num neg">${px(s.stop)}<div class="sub">-${fmt(s.risk_pct, 1)}%</div></td>
-          <td class="num pos">${px(s.t1)} / ${px(s.t2)}</td><td class="num">${sh > 0 ? sh : "–"}</td></tr>`;
+          <td class="num pos">${px(s.t1)} / ${t2Cell(s)}</td><td class="num">${sh > 0 ? sh : "–"}</td></tr>`;
       }).join("")}</tbody></table>`
       : `<div class="note" style="background:var(--neutral-soft);color:var(--text)"><b>No rule-based setup today.</b> Levels to watch:
           ${L.breakout_above ? `breakout above <b>${px(L.breakout_above)}</b>` : ""}
@@ -978,6 +1017,7 @@ function renderSearch(r) {
       <div style="font-size:12px" class="muted">52-week range ${px(x.lo52)} – ${px(x.hi52)} · now at ${x.pos52 ?? "–"}% of range
         <div class="pos52"><i style="left:calc(${Math.max(0, Math.min(100, x.pos52 ?? 0))}% - 2px)"></i></div></div>
       <div class="tblx" style="margin-top:12px">${setupHtml}</div>
+      ${playbookHtml(x)}
       ${zoneBlock(best ? { ...best, earnings: x.earnings } : null, { ticker: x.ticker, segment: x.segment, trend: x.trend, earnings: x.earnings })}
       <div class="row" style="margin-top:10px">
         <button class="sm" data-chart="${esc(x.ticker)}">📈 Chart</button>

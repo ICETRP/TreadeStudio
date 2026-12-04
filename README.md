@@ -29,6 +29,20 @@ The most liquid 150/150/150/100 are scanned (change with `SCAN_*` in `.env`).
 **Strategies:** Breakout (50-day high after a squeeze or on volume), Pullback to trend (dip to 21-EMA in a stacked
 uptrend), Momentum leader (top-15% relative strength near 52-week highs). Rules are shown in the Backtest tab.
 
+**Book strategies** (the authors' published ideas re-expressed as daily-bar rules in our own words; no
+fundamentals checked). Each is backtested with its own exit:
+| Strategy | Source | Exit | Past year avg R (1st / 2nd half) |
+|---|---|---|---|
+| Trend Template + VCP | Mark Minervini, *Trade Like a Stock Market Wizard* | 1.5R / 3R | +0.01 (+0.20 / −0.20) |
+| Base breakout (CAN SLIM) | William J. O'Neil, *How to Make Money in Stocks* | 1.5R / 3R | +0.04 (+0.19 / −0.11) |
+| Darvas box | Nicolas Darvas, *How I Made $2,000,000 in the Stock Market* | trail 10-day low | +0.09 (+0.21 / −0.04) |
+| Stage 2 breakout | Stan Weinstein, *Secrets for Profiting in Bull and Bear Markets* | close < 30-week avg | +0.14 (+0.18 / +0.10) |
+| 55-day breakout | Curtis Faith, *Way of the Turtle* | trail 20-day low | +0.21 (+0.56 / −0.13) |
+| Holy Grail pullback | Linda Bradford Raschke & Laurence Connors, *Street Smarts* | 1.5R / 3R | −0.03 (−0.08 / +0.02) |
+| RSI(2) pullback | Larry Connors & Cesar Alvarez, *Short Term Trading Strategies That Work* | close > 5-day avg | +0.05 (+0.06 / +0.05), 66% win |
+Search shows a **strategy playbook** for any stock: all 10 rules, each condition passed/failed, and the entry,
+stop, targets/exit and historical odds each rule would use ("plan if it qualifies" when not all conditions pass).
+
 **Grades & historical odds (how to pick):** every past signal of the last ~12 months is simulated and tagged with
 its conditions: strategy, segment, market (SPY above/below 50-day avg), volume (<1x, 1–1.5x, >1.5x) and stop size
 (≤3%, 3–6%, >6%). Each live setup gets the win %, average R and % reaching Target 2 of the most similar past

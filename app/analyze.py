@@ -53,6 +53,19 @@ def _sector_pct(sector: str | None, segment: str, frames: dict, segs: dict) -> f
     return float(g["median"].rank(pct=True).get(sector)) if sector in g.index else None
 
 
+def _playbook(r, rs: float, seg: str, market_up: bool, trades) -> list[dict]:
+    """All strategies for one stock, each with conditions, levels and how that strategy did historically."""
+    pb = strategies.playbook(r, rs, seg)
+    for item in pb:
+        plan = item["plan"]
+        if plan and trades is not None and len(trades):
+            tmp = [{"cond": {"strategy": item["strategy"], "segment": seg, "market_up": market_up,
+                             "volume": scanner.vol_band(plan["rel_vol"]), "stop": scanner.risk_band(plan["risk_pct"])}}]
+            scanner.attach_odds(tmp, trades)
+            item["odds"], item["grade"] = tmp[0]["odds"], tmp[0]["grade"]
+    return pb
+
+
 def analyze(tickers: list[str]) -> dict:
     tickers = list(dict.fromkeys(tickers))[:MAX_TICKERS]
     uni = data.load_universe()
@@ -85,7 +98,7 @@ def analyze(tickers: list[str]) -> dict:
         boost = scanner.boosters(rows[-1], sec_pct)
 
         setups = []
-        if len(d) >= 210:
+        if len(d) >= 221:
             for name, check in strategies.CHECKS.items():
                 sig = check(rows[-1], rs, seg)
                 if sig:
@@ -122,6 +135,7 @@ def analyze(tickers: list[str]) -> dict:
                 "sma50": _f(r.sma50, 4), "sma200": _f(r.sma200, 4), "recent_low_10d": _f(r.lo10, 4),
             },
             "setups": setups, "boosters": boost,
+            "playbook": _playbook(rows[-1], rs, seg, market_up, trades) if len(d) >= 221 else [],
             "earnings": {"date": earn.get(t), "days": data.days_until(earn.get(t))},
         })
     return {"market_up": market_up, "results": results, "not_found": not_found,

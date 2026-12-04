@@ -1,5 +1,6 @@
 """Full scan: universe -> prices -> indicators -> segment pulse -> setups -> backtest. Runs in a background thread."""
 import json
+import math
 import threading
 import traceback
 from datetime import datetime, timezone
@@ -112,31 +113,68 @@ def _rs_ranks(frames, tickers) -> pd.DataFrame:
 
 
 def _simulate(d: pd.DataFrame, i: int, sig: dict) -> tuple[float, int, int] | None:
-    """Enter if price trades through the entry within 3 days; exit at stop / 3R / 20-day time stop.
-    Stop moves to breakeven after 1.5R. Same-bar stop+target counts as a stop (conservative)."""
+    """Simulate one signal with its strategy's own exit. Returns (R multiple, days held, exit bar index).
+    Entry: through the entry price within 3 days (or at the signal close for close-entry rules).
+    Exits: rr = stop / 3R / 20-day time stop, stop to breakeven after 1.5R; trail_low10/20 = break of the prior
+    10/20-day low; trail_ma150 = close below the 150-day avg; mean_sma5 = first close above the 5-day avg (max 10).
+    When a stop and a target are hit on the same bar, the stop counts (conservative)."""
     o, h, l, c = d["Open"].values, d["High"].values, d["Low"].values, d["Close"].values
-    n, entry, stop = len(d), sig["entry"], sig["stop"]
-    start = None
-    for j in range(i + 1, min(i + 4, n)):
-        if h[j] >= entry:
-            start, fill = j, max(entry, o[j])
-            break
-    if start is None:
-        return None
+    n, entry, stop, kind = len(d), sig["entry"], sig["stop"], sig.get("exit", "rr")
+    if sig.get("entry_at_close"):
+        start, fill = i + 1, c[i]
+        if start >= n:
+            return None
+    else:
+        start = None
+        for j in range(i + 1, min(i + 4, n)):
+            if h[j] >= entry:
+                start, fill = j, max(entry, o[j])
+                break
+        if start is None:
+            return None
     risk = fill - stop
     if risk <= 0:
         return None
-    t1, t2 = fill + strategies.T1_R * risk, fill + strategies.T2_R * risk
+
+    def stopped(k, level):
+        return l[k] <= level, (level if k == start and not sig.get("entry_at_close") else min(level, o[k]))
+
+    if kind == "rr":
+        t1, t2 = fill + strategies.T1_R * risk, fill + strategies.T2_R * risk
+        cur, last = stop, min(start + 20, n - 1)
+        for k in range(start, last + 1):
+            hit, px = stopped(k, cur)
+            if hit:
+                return (px - fill) / risk, k - start + 1, k
+            if h[k] >= t2:
+                return strategies.T2_R, k - start + 1, k
+            if h[k] >= t1:
+                cur = max(cur, fill)
+        return (c[last] - fill) / risk, last - start + 1, last
+
+    if kind == "mean_sma5":
+        s5, last = d["sma5"].values, min(start + 9, n - 1)
+        for k in range(start, last + 1):
+            hit, px = stopped(k, stop)
+            if hit:
+                return (px - fill) / risk, k - start + 1, k
+            if c[k] > s5[k]:
+                return (c[k] - fill) / risk, k - start + 1, k
+        return (c[last] - fill) / risk, last - start + 1, last
+
+    # trailing exits: initial stop, then the trailing level, no fixed target (max ~6 months)
+    last = min(start + 120, n - 1)
+    trail = {"trail_low10": d["lo10_prev"].values, "trail_low20": d["lo20_prev"].values}.get(kind)
+    ma150 = d["sma150"].values
     cur = stop
-    last = min(start + 20, n - 1)
     for k in range(start, last + 1):
-        if l[k] <= cur:
-            px = cur if k == start else min(cur, o[k])
+        if trail is not None and k > start and not math.isnan(trail[k]):
+            cur = max(cur, trail[k])
+        hit, px = stopped(k, cur)
+        if hit:
             return (px - fill) / risk, k - start + 1, k
-        if h[k] >= t2:
-            return strategies.T2_R, k - start + 1, k
-        if h[k] >= t1:
-            cur = max(cur, fill)
+        if kind == "trail_ma150" and k > start and c[k] < ma150[k]:
+            return (c[k] - fill) / risk, k - start + 1, k
     return (c[last] - fill) / risk, last - start + 1, last
 
 
@@ -209,7 +247,7 @@ def scan_segment(frames, seg: str, seg_df: pd.DataFrame, trades: list, mkt_up: p
                                "cond": {"strategy": name, "segment": seg, "market_up": today_up,
                                         "volume": vol_band(sig["rel_vol"]), "stop": risk_band(sig["risk_pct"])}})
             # backtest over the past ~year, one open trade at a time per ticker
-            i, end = 200, len(rows) - 4
+            i, end = 221, len(rows) - 4  # 221: the 200-day avg needs a month of history to have a slope
             while i < end:
                 s = check(rows[i], float(rs_series.iloc[i]), seg)
                 if s:

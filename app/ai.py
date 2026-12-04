@@ -51,7 +51,8 @@ def explain(scan: dict, ticker: str, strategy: str) -> str:
     payload = {
         "setup": setup,
         "strategy_rule": strategies.STRATEGIES[strategy]["rule"],
-        "targets_meaning": f"T1 = {strategies.T1_R}R (partial profit, then stop to breakeven), T2 = {strategies.T2_R}R",
+        "exit_rule": setup.get("exit_rule"),
+        "strategy_source": {k: strategies.STRATEGIES[strategy].get(k) for k in ("label", "book", "author")},
         "backtest_this_strategy_in_segment": scan["backtest"].get(f"{strategy}|{setup['segment']}"),
         "segment_trend": {k: v for k, v in scan["pulse"].get(setup["segment"], {}).items() if k != "spark"},
         "market_regime": scan["regime"],
