@@ -199,7 +199,7 @@ def ev_oneil(r, rs, seg, full=False):
     if not c.need("Uptrend: price above the 50 and 200-day avg", r.Close > r.sma50 and r.Close > r.sma200): return c.result()
     if not c.need(f"7-week base no deeper than 25% (now {depth * 100:.0f}%)" if not _nan(depth) else "7-week base",
                   depth <= 0.25): return c.result()
-    if not c.need(f"Base high within 15% of the 52-week high", top >= 0.85 * r.hi252): return c.result()
+    if not c.need("Base high within 15% of the 52-week high", top >= 0.85 * r.hi252): return c.result()
     broke = r.Close > top
     if not c.need(f"At or just through the base high ({_p(top)}), not extended", 0.95 * top <= r.Close <= top * 1.05):
         return c.result()
@@ -329,9 +329,10 @@ def exit_advice(d, entry: float, stop: float | None) -> dict:
     trail = max(stop, r.sma20 - 0.25 * r.atr, r.Close - 2.5 * r.atr) if r_mult >= T1_R else stop
     if r_mult >= T1_R:
         trail = max(trail, entry)  # never let a winner turn into a loser
+    f = lambda x, n=4: round(float(x), n)   # plain Python floats: the indicator frames are float32
     return {
-        "price": round(r.Close, 4), "pnl_pct": round((r.Close / entry - 1) * 100, 2), "r_multiple": round(r_mult, 2),
-        "stop": round(stop, 4), "suggested_stop": round(min(trail, r.Close * 0.999), 4),
-        "sma20": round(r.sma20, 4), "sma50": round(r.sma50, 4), "rsi": round(r.rsi, 1),
+        "price": f(r.Close), "pnl_pct": f((r.Close / entry - 1) * 100, 2), "r_multiple": f(r_mult, 2),
+        "stop": f(stop), "suggested_stop": f(min(trail, r.Close * 0.999)),
+        "sma20": f(r.sma20), "sma50": f(r.sma50), "rsi": f(r.rsi, 1),
         "action": action, "signals": signals or [{"level": "HOLD", "text": "Trend intact, no exit signal"}],
     }

@@ -17,6 +17,19 @@ SEGMENT_LABELS = {"large": "Large cap", "mid": "Mid cap", "small": "Small cap", 
 _SKIP_NAME = re.compile(r"warrant|\bunits?\b|\brights?\b|preferred|depositary shares|notes due|acquisition corp", re.I)
 
 
+_cache_lock = __import__("threading").Lock()   # the scan thread and search requests share the price cache
+
+
+def atomic_write(path, content) -> None:
+    """Write to a temp file, then swap it in: readers never see a half-written file."""
+    tmp = path.with_name(path.name + ".tmp")
+    if isinstance(content, (bytes, bytearray)):
+        tmp.write_bytes(content)
+    else:
+        tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+
+
 def _num(v) -> float:
     try:
         return float(str(v).replace("$", "").replace(",", "").replace("%", "") or 0)
@@ -33,7 +46,10 @@ def load_universe(force: bool = False) -> pd.DataFrame:
                                                           "Accept": "application/json"})
         r.raise_for_status()
         rows = r.json()["data"]["rows"]
-        cache.write_text(json.dumps(rows), encoding="utf-8")
+        atomic_write(cache, json.dumps(rows))
+        for old in config.DATA_DIR.glob("universe_*.json"):  # keep only today's list (each is ~2.5 MB)
+            if old != cache:
+                old.unlink(missing_ok=True)
     df = pd.DataFrame(rows)
     df = pd.DataFrame({
         "ticker": df["symbol"].str.strip().str.replace("/", "-", regex=False),
@@ -82,6 +98,11 @@ def _split(raw: pd.DataFrame, tickers: list[str]) -> dict[str, pd.DataFrame]:
 
 def download_prices(tickers: list[str], period: str = "2y", force: bool = False) -> dict[str, pd.DataFrame]:
     """Daily OHLCV for many tickers in a few batched Yahoo calls; cached for the day."""
+    with _cache_lock:
+        return _download_prices_locked(tickers, period, force)
+
+
+def _download_prices_locked(tickers: list[str], period: str, force: bool) -> dict[str, pd.DataFrame]:
     cache = config.DATA_DIR / f"prices_{date.today():%Y%m%d}.pkl"
     have: dict[str, pd.DataFrame] = {}
     if cache.exists() and not force:
@@ -93,7 +114,7 @@ def download_prices(tickers: list[str], period: str = "2y", force: bool = False)
                           threads=True, progress=False)
         have.update(_split(raw, batch))
     if missing:
-        cache.write_bytes(pickle.dumps(have))
+        atomic_write(cache, pickle.dumps(have))
         for old in config.DATA_DIR.glob("prices_*.pkl"):  # keep only today's cache
             if old != cache:
                 old.unlink(missing_ok=True)
@@ -223,7 +244,7 @@ def earnings_dates(tickers: list[str]) -> dict[str, str | None]:
     if todo:
         with ThreadPoolExecutor(8) as ex:
             have.update(dict(ex.map(one, todo)))
-        cache.write_text(json.dumps(have), encoding="utf-8")
+        atomic_write(cache, json.dumps(have))
         for old in config.DATA_DIR.glob("earnings_*.json"):
             if old != cache:
                 old.unlink(missing_ok=True)

@@ -322,7 +322,8 @@ def _run(force: bool):
         raw = data.download_prices(tickers, force=force)
 
         _step("Calculating indicators", 55)
-        frames = {t: add_indicators(df) for t, df in raw.items()}
+        frames = {t: add_indicators(df) for t, df in raw.items() if t in set(tickers)}
+        del raw  # the indicator frames hold everything needed from here on
         spy = frames.get("SPY")
         bench21 = float(spy["ret21"].iloc[-1]) if spy is not None else None
 
@@ -335,7 +336,7 @@ def _run(force: bool):
 
         _step("Calculating historical odds", 96)
         tdf = pd.DataFrame(trades)
-        tdf.to_json(TRADES_FILE, orient="records")
+        data.atomic_write(TRADES_FILE, tdf.to_json(orient="records"))
         attach_odds(setups, tdf)
         _step("Checking earnings dates", 97)
         worth = [s["ticker"] for s in setups if s["grade"] in ("A", "B", "C")][:80]
@@ -365,7 +366,7 @@ def _run(force: bool):
             "strategies": strategies.STRATEGIES, "segments": data.SEGMENT_LABELS,
             "universe_size": len(uni), "scanned": sum(len(s) for s in segs.values()),
         }
-        RESULT_FILE.write_text(json.dumps(result), encoding="utf-8")
+        data.atomic_write(RESULT_FILE, json.dumps(result))
         _status.update(state="done", step="Done", progress=100,
                        finished=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     except Exception as e:

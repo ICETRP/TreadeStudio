@@ -235,7 +235,7 @@ def _load_wl() -> list[dict]:
 
 
 def _save_wl(items: list[dict]) -> None:
-    WATCHLIST.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    data.atomic_write(WATCHLIST, json.dumps(items, indent=2))
 
 
 @app.get("/api/watchlist")

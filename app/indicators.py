@@ -67,4 +67,5 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     d["hi55_prev"] = h.rolling(55).max().shift(1)
     d["lo20_prev"] = l.rolling(20).min().shift(1)
     d["below150_recent"] = (c < d["sma150"]).astype(float).rolling(60).max().shift(10)  # was below the 30-wk avg lately
-    return d
+    # 32-bit floats: ~7 significant digits is plenty for prices and halves memory (matters on a 512 MB server)
+    return d.astype("float32")
