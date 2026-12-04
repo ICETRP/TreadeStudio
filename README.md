@@ -105,6 +105,18 @@ setup's own numbers:
 - Watchlist: a mindset line for each HOLD / TIGHTEN / TAKE PROFIT / EXIT action.
 - AI answers end with a short "Mindset" section tied to the situation.
 
+## ⚡ Live chart (real-time 5-second candles)
+In any chart click **⚡ Live**. Candles are built on the server from every real-time trade on Alpaca's free IEX
+stream (websocket) and pushed to the browser twice a second (Server-Sent Events). Switch **5s / 15s / 1m**;
+the chart opens with the most recent ~20,000 trades as history and shows a countdown to the next candle, the
+last trade time and the stock's setup lines.
+- Needs `ALPACA_API_KEY` / `ALPACA_API_SECRET` (free Alpaca account; the "market data" keys). Alpaca's REST
+  price API is 15-min delayed on the free plan, but this **stream is real-time**.
+- IEX is one exchange (~2-3% of US volume): prices track the market closely; volume shown is IEX volume only.
+- The free plan allows **one stream connection per key**: if the local app and Render both stream with the same
+  key at the same time, one shows "connection limit exceeded". Use separate keys, or stream from one place.
+- Without keys it falls back to approximate candles from Yahoo price snapshots (clearly labelled).
+
 ## Charts
 Click any ticker (or **📈 Chart**) on Setups, Watchlist or Market Pulse. Same look as Claude_Algo's chart
 (TradingView Lightweight Charts v4.1.3, Apache-2.0, bundled in `app/static/vendor/`):

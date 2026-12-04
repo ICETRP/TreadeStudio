@@ -22,6 +22,10 @@ services:
         generateValue: true
       - key: COPILOT_GITHUB_TOKEN    # paste your fine-grained token (Copilot Requests) in the dashboard
         sync: false
+      - key: ALPACA_API_KEY          # optional: live 5-second candles (free Alpaca keys)
+        sync: false
+      - key: ALPACA_API_SECRET
+        sync: false
       - key: SCAN_LARGE             # ~700 stocks keeps a full scan around 300 MB on the 512 MB Starter plan
         value: "200"
       - key: SCAN_MID

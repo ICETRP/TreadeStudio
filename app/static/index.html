@@ -154,6 +154,13 @@
   .pb .cond { display: flex; gap: 6px; } .pb .cond.ok { color: var(--up); } .pb .cond.no { color: var(--muted); }
   .meter { width: 60px; height: 6px; background: var(--neutral-soft); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; }
   .meter i { display: block; height: 100%; background: var(--accent); }
+  .ranges button.live { border-color: var(--down); color: var(--down); font-weight: 700; }
+  .ranges button.live.active { background: var(--down); border-color: var(--down); color: #fff; }
+  .livebar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+  .livebar .ints button { padding: 2px 9px; font-size: 12px; }
+  .livebar .ints button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pulse-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--down); display: inline-block; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 90, 111, .6); } 70% { box-shadow: 0 0 0 8px rgba(239, 90, 111, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 90, 111, 0); } }
   .model-pick { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
@@ -293,7 +300,7 @@
     <div class="chart-head">
       <div style="flex:1;min-width:240px"><h2 id="chartTitle">–</h2><div class="muted" id="chartSub"></div></div>
       <div class="ranges" id="chartRanges">
-        <button data-r="1d">1D</button><button data-r="5d">5D</button><button data-r="1m">1M</button><button data-r="3m">3M</button>
+        <button data-r="live" class="live" title="Real-time candles built from live trades">⚡ Live</button><button data-r="1d">1D</button><button data-r="5d">5D</button><button data-r="1m">1M</button><button data-r="3m">3M</button>
         <button data-r="6m">6M</button><button data-r="1y">1Y</button><button data-r="2y">2Y</button>
       </div>
       <button id="chartClose" title="Close (Esc)">✕</button>
@@ -736,12 +743,15 @@ function openChart(ticker) {
   loadChart(ticker, store.get("ta.range", "1y"));
 }
 function closeChart() {
+  stopLive();
   $("#chartModal").hidden = true; document.body.style.overflow = "";
   if (chartState?.chart) chartState.chart.remove();
   chartState?.ro?.disconnect(); chartState = null;
 }
 async function loadChart(ticker, range) {
+  stopLive();
   document.querySelectorAll("#chartRanges button").forEach(b => b.classList.toggle("active", b.dataset.r === range));
+  if (range === "live") return renderLive(ticker);
   if (chartState?.chart) { chartState.chart.remove(); chartState.ro?.disconnect(); }
   chartState = { ticker, range };
   $("#chartTitle").textContent = ticker; $("#chartSub").textContent = `Loading ${range.toUpperCase()}…`;
@@ -821,6 +831,120 @@ function renderChart(d) {
   $("#chartVerdict").innerHTML = `<span class="vbadge ${v.action}">${v.action}</span><div><b>Chart read</b> <span class="muted">(mechanical, from the indicators above)</span><ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
   applyQuotes();
 }
+// ---- ⚡ live chart: real-time candles (Alpaca IEX trades over Server-Sent Events, Yahoo fallback) ----
+let liveSrc = null, liveTimer = null, livePoll = null;
+function stopLive() {
+  if (liveSrc) { liveSrc.close(); liveSrc = null; }
+  clearInterval(liveTimer); clearInterval(livePoll); liveTimer = livePoll = null;
+}
+function setupFor(ticker) {
+  return scan?.setups?.find(s => s.ticker === ticker)
+    || lastSearch?.results?.find(r => r.ticker === ticker)?.setups?.[0] || null;
+}
+async function renderLive(ticker) {
+  if (chartState?.chart) { chartState.chart.remove(); chartState.ro?.disconnect(); }
+  chartState = { ticker, range: "live" };
+  const box = $("#chartContainer"); box.innerHTML = `<div id="chartStatus">Connecting to live trades…</div>`;
+  $("#chartTitle").innerHTML = `${esc(ticker)} <span id="chartPx"></span>`;
+  $("#chartLegend").innerHTML = $("#chartMeta").innerHTML = ""; $("#chartVerdict").hidden = true; $("#chartZone").innerHTML = "";
+  let st = { available: false };
+  try { st = await api("/api/live-status"); } catch {}
+  if (chartState?.ticker !== ticker || chartState.range !== "live") return;
+  box.innerHTML = "";
+  const LS = LightweightCharts.LineStyle;
+  const chart = LightweightCharts.createChart(box, {
+    layout: { background: { color: cssVar("--panel") }, textColor: cssVar("--muted") },
+    grid: { vertLines: { color: cssVar("--border") }, horzLines: { color: cssVar("--border") } },
+    rightPriceScale: { borderColor: cssVar("--border") },
+    timeScale: { borderColor: cssVar("--border"), timeVisible: true, secondsVisible: true, rightOffset: 6, barSpacing: 7 },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal }, width: box.clientWidth, height: box.clientHeight,
+  });
+  const candles = chart.addCandlestickSeries({ upColor: "#22c58b", downColor: "#ef5a6f", borderVisible: false, wickUpColor: "#22c58b", wickDownColor: "#ef5a6f" });
+  const vol = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "vol" });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+  const setup = setupFor(ticker);
+  const line = (price, color, title, width = 1) => price != null && candles.createPriceLine({ price, color, lineWidth: width, lineStyle: LS.Dashed, axisLabelVisible: true, title });
+  if (setup) { line(setup.entry, "#4f8cff", "Entry", 2); line(setup.stop, "#ef5a6f", "Stop", 2); line(setup.t1, "#22c58b", "T1"); if (setup.t2 != null) line(setup.t2, "#22c58b", "T2", 2); }
+  const ro = new ResizeObserver(() => chart.applyOptions({ width: box.clientWidth, height: box.clientHeight })); ro.observe(box);
+  Object.assign(chartState, { chart, ro });
+
+  const base = new Map();            // 5-second (or polled) candles keyed by display time
+  let step = +store.get("ta.liveInt", "5"), lastTime = 0, lastPrice = null, prevPrice = null, source = "", approx = !st.available;
+  const key = t => Math.floor(t / step) * step;
+  function agg(k) {
+    let o, h = -Infinity, l = Infinity, c, v = 0;
+    for (let t = k; t < k + step; t += (approx ? 1 : 5)) { const b = base.get(t); if (!b) continue;
+      if (o === undefined) o = b.open; h = Math.max(h, b.high); l = Math.min(l, b.low); c = b.close; v += b.volume || 0; }
+    return o === undefined ? null : { time: k, open: o, high: h, low: l, close: c, volume: v };
+  }
+  function bar(a) { return { time: a.time, value: a.volume, color: a.close >= a.open ? "rgba(34,197,139,.5)" : "rgba(239,90,111,.5)" }; }
+  function redraw() {
+    const keys = [...new Set([...base.keys()].map(key))].sort((a, b) => a - b);
+    const aggs = keys.map(agg).filter(Boolean);
+    candles.setData(aggs); vol.setData(aggs.map(bar));
+    chartState.lastAgg = aggs.length ? aggs[aggs.length - 1].time : 0;
+    chart.timeScale().scrollToRealTime();
+  }
+  function onCandle(c) {
+    base.set(c.time, c);
+    const a = agg(key(c.time)); if (!a) return;
+    if (a.time >= (chartState.lastAgg || 0)) { candles.update(a); vol.update(bar(a)); chartState.lastAgg = a.time; }
+    else redraw();
+    if (c.time >= lastTime) { prevPrice = lastPrice; lastPrice = c.close; lastTime = c.time; }
+    paintHead();
+  }
+  function paintHead() {
+    if (lastPrice == null) return;
+    const el = $("#chartPx"); if (!el) return;
+    el.innerHTML = `${px(lastPrice)}`; if (prevPrice != null) flash(el, Math.sign(lastPrice - prevPrice));
+  }
+  function paintBar() {
+    const now = Date.now() / 1000, left = step - Math.floor(now % step);
+    const last = lastTime ? new Date(lastTime * 1000).toISOString().slice(11, 19) : "–";
+    $("#chartSub").innerHTML = `<div class="livebar"><span class="pulse-dot"></span><b>LIVE</b>
+      <span class="ints">${[5, 15, 60].map(n => `<button class="sm ${n === step ? "active" : ""}" data-int="${n}">${n === 60 ? "1m" : n + "s"}</button>`).join(" ")}</span>
+      <span>next candle in <b>${left}s</b></span><span>last trade <b>${last}</b> ET</span>
+      <span class="muted">${esc(source)}</span></div>`;
+    document.querySelectorAll("[data-int]").forEach(b => b.onclick = () => {
+      step = +b.dataset.int; store.set("ta.liveInt", String(step)); chartState.lastAgg = 0; redraw(); paintBar();
+    });
+  }
+  liveTimer = setInterval(paintBar, 1000);
+  $("#chartLegend").innerHTML = `${setup ? `<span class="chip">Setup: ${esc(stratLabel(setup.strategy))} · entry ${px(setup.entry)} · stop ${px(setup.stop)}</span>` : ""}
+    <span class="muted">${approx ? "Approximate: built from price snapshots every ~5-10 s (no live-trade keys configured)." : "Built from every real-time trade on the IEX exchange. Volume shown is IEX volume only (~2-3% of the market); prices track the full market closely."}</span>`;
+
+  if (!approx) {
+    source = "Alpaca IEX real-time trades";
+    liveSrc = new EventSource(`/api/live/${encodeURIComponent(ticker)}`);
+    liveSrc.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.type === "snapshot") {
+        m.candles.forEach(c => base.set(c.time, c));
+        const last = m.candles[m.candles.length - 1];
+        if (last) { lastTime = last.time; lastPrice = last.close; }
+        redraw(); paintHead(); paintBar();
+        if (!m.candles.length) $("#chartLegend").insertAdjacentHTML("afterbegin", `<span class="chip">No recent trades yet: candles appear as trades happen</span>`);
+      } else if (m.type === "candle") onCandle(m.c);
+      else if (m.type === "status" && m.status && m.status !== "live" && m.status !== "idle") source = `Alpaca IEX · ${m.status}`;
+    };
+    liveSrc.onerror = () => { source = "reconnecting…"; };
+  } else {
+    source = "Yahoo (approximate, may lag)";
+    const poll = async () => {
+      try {
+        const r = await api(`/api/quotes?tickers=${encodeURIComponent(ticker)}`);
+        const q = r.quotes[ticker]; if (!q?.price) return;
+        const now = Math.floor(Date.now() / 1000), off = -new Date().getTimezoneOffset() * 60;  // show local clock
+        const t = Math.floor((now + off) / 5) * 5, b = base.get(t);
+        onCandle(b ? { ...b, high: Math.max(b.high, q.price), low: Math.min(b.low, q.price), close: q.price }
+                   : { time: t, open: q.price, high: q.price, low: q.price, close: q.price, volume: 0 });
+      } catch {}
+    };
+    poll(); livePoll = setInterval(poll, 5000);
+  }
+  paintBar();
+}
+
 // keep the last candle moving with the 10-second live prices (daily ranges)
 function updateChartLive() {
   const cs = chartState; if (!cs?.candles || cs.data.intraday) return;

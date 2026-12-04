@@ -6,11 +6,11 @@ import secrets
 import threading
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import ai, analyze, charts, config, data, llm, scanner, strategies
+from . import ai, analyze, charts, config, data, live, llm, scanner, strategies
 
 app = FastAPI(title="Trading Agent")
 
@@ -151,6 +151,44 @@ def ai_analyze(ticker: str):
     if not res["results"]:
         raise HTTPException(404, f"No price data for {ticker.upper()}")
     return _ai(ai.analyze_one, res["results"][0], res["market_up"])
+
+
+# ---- live 5-second candles (Server-Sent Events) ----
+@app.get("/api/live-status")
+def live_status():
+    return {"available": live.available(), "status": live.hub.status, "market": data.market_state()}
+
+
+@app.get("/api/live/{ticker}")
+async def live_candles(ticker: str, request: Request):
+    import asyncio
+
+    t = ticker.strip().upper()
+    if not _TICKER.match(t):
+        raise HTTPException(400, "Invalid ticker")
+    if not live.available():
+        raise HTTPException(503, "No Alpaca keys: live chart falls back to approximate prices")
+    q = await live.hub.register(t)
+
+    def sse(obj) -> str:
+        return "data: " + json.dumps(obj) + "\n\n"
+
+    async def events():
+        try:
+            yield sse({"type": "snapshot", "candles": live.hub.snapshot(t), "bucket": live.BUCKET,
+                       "status": live.hub.status, "source": "Alpaca IEX real-time trades"})
+            while not await request.is_disconnected():
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=10)
+                except asyncio.TimeoutError:
+                    yield sse({"type": "status", "status": live.hub.status, "last_trade": live.hub.last_trade.get(t)})
+                    continue
+                yield sse(msg)
+        finally:
+            await live.hub.unregister(t, q)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 # ---- charts ----
