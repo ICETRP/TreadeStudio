@@ -63,6 +63,8 @@
   th { color: var(--muted); font-size: 12px; font-weight: 600; position: sticky; top: 0; background: var(--panel); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .tbl-wrap { overflow-x: auto; }
+  .mgrade { display: none; }
+  @media (max-width: 700px) { .mgrade { display: inline-grid; } }
   .tick .btns { max-width: none; overflow: visible; white-space: nowrap; color: inherit; font-size: 12px; }
   .tick b { font-size: 14px; } .tick div { color: var(--muted); font-size: 11px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   .ai { white-space: normal; background: var(--bg); border-radius: 8px; padding: 12px 14px; line-height: 1.55; }
@@ -120,6 +122,7 @@
   .ac b { min-width: 56px; }
   .scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(600px, 100%), 1fr)); gap: 16px; }
   .scard .tblx { overflow-x: auto; }
+  .scards > *, .segs > *, .verdict > * { min-width: 0; }
   .scard .top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
   .scard h2 { margin: 0; font-size: 18px; }
   .scard .px { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
@@ -166,16 +169,73 @@
   .empty { text-align: center; color: var(--muted); padding: 50px 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 20px; }
   #toast { position: fixed; bottom: 20px; right: 20px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: var(--down); color: #fff; display: none; white-space: pre-wrap; z-index: 9; }
-  @media (max-width: 700px) { main { padding: 12px; } .right { margin-left: 0; } }
+  /* ---------- tablets ---------- */
+  @media (max-width: 1024px) {
+    .search { order: 5; max-width: none; flex-basis: 100%; }
+    header { row-gap: 8px; }
+  }
+  /* ---------- phones ---------- */
+  @media (max-width: 700px) {
+    header { position: static; padding: 8px 12px; gap: 8px; }
+    header h1 { font-size: 16px; }
+    .right { margin-left: auto; gap: 6px; }
+    #llmProvider { display: none; }
+    .model-pick select { min-width: 0; max-width: 130px; }
+    #scanBtn { padding: 6px 10px; }
+    .tabs { order: 4; width: 100%; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tabs button { white-space: nowrap; flex: 0 0 auto; padding: 6px 9px; font-size: 13px; }
+    .tabs .lg { display: none; }
+    main { padding: 10px 10px 30px; }
+    .card { padding: 12px; border-radius: 10px; }
+    .statusbar { gap: 8px; font-size: 12px; }
+    .statusbar > .row { margin-left: 0 !important; }
+    .banner { padding: 10px 12px; font-size: 13px; }
+    .segs, .scards { grid-template-columns: 1fr; }
+    .score { font-size: 28px; }
+    .scard .top { flex-direction: column; } .scard .px { text-align: left; }
+    button, select, input { min-height: 34px; }                /* comfortable touch targets */
+    button.sm { min-height: 30px; padding: 3px 9px; }
+
+    /* setups + watchlist tables become stacked cards */
+    #setupTbl, #watchTbl { display: block; }
+    #setupTbl thead, #watchTbl thead { display: none; }
+    #setupTbl tbody, #watchTbl tbody { display: block; }
+    #setupTbl tr.srow, #watchTbl tr.wrow { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; padding: 12px 4px;
+      border-bottom: 1px solid var(--border); }
+    #setupTbl td, #watchTbl td { display: block; border: 0; padding: 3px 0; white-space: normal; text-align: left !important; min-width: 0 !important; }
+    #setupTbl td[data-label]::before, #watchTbl td[data-label]::before { content: attr(data-label); display: block; font-size: 10px;
+      text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+    #setupTbl td[data-label="grade"]::before, #setupTbl td[data-label="ticker"]::before,
+    #watchTbl td[data-label="ticker"]::before, #watchTbl td[data-label="actions"]::before { content: none; }
+    #setupTbl td[data-label="grade"] { grid-column: 1 / -1; display: none; }
+    #setupTbl td[data-label="ticker"], #setupTbl td[data-label="Historical odds"],
+    #watchTbl td[data-label="ticker"], #watchTbl td[data-label="Signals"], #watchTbl td[data-label="actions"] { grid-column: 1 / -1; }
+    .tick div { max-width: none; }
+    .aiRow td, tr[id^="zn-"] td, tr[id^="rev-"] td { display: block; }
+    .tbl-wrap { overflow-x: visible; }
+    #btTbl { display: block; overflow-x: auto; }
+
+    /* chart window: full screen */
+    .chart-modal { padding: 0; }
+    .chart-box { border-radius: 0; max-height: 100vh; height: 100vh; padding: 10px; }
+    .chart-head h2 { font-size: 17px; }
+    .ranges { order: 3; width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+    .ranges button { flex: 0 0 auto; }
+    #chartContainer { height: 52vh; }
+    .meta { grid-template-columns: 1fr 1fr; }
+    .verdict-row { flex-direction: column; }
+    .ac { right: 0; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>📈 Trading Agent</h1>
   <nav class="tabs">
-    <button data-v="pulse" class="active">Market Pulse</button>
+    <button data-v="pulse" class="active"><span class="lg">Market </span>Pulse</button>
     <button data-v="setups">Setups</button>
-    <button data-v="watch">Watchlist &amp; Exits</button>
+    <button data-v="watch">Watchlist<span class="lg"> &amp; Exits</span></button>
     <button data-v="bt">Backtest</button>
     <button data-v="search">Search</button>
   </nav>
@@ -540,16 +600,16 @@ function renderSetups() {
       let sh = riskPer > 0 ? Math.floor(acct * riskPct / 100 / riskPer) : 0;
       sh = Math.min(sh, Math.floor(acct / s.entry));
       return `<tr class="srow" data-t="${esc(s.ticker)}" data-entry="${s.entry}" data-stop="${s.stop}">
-        <td><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
-        <td class="tick"><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div class="btns" style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button> <button class="sm znBtn" data-i="${i}" title="Trading in the Zone mindset check">🧠 Mindset</button></div></td>
-        <td>${oddsCell(s)}</td>
-        <td style="white-space:normal;min-width:150px">${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div>${bookLine(s.strategy) ? `<div class="book">${bookLine(s.strategy)}</div>` : ""}</td>
-        <td class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
-        <td class="num lp">${px(s.price)}</td>
-        <td class="num"><b>${px(s.entry)}</b></td>
-        <td class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
-        <td class="num pos">${px(s.t1)}</td><td class="num pos" title="${esc(s.exit_rule || "")}">${t2Cell(s)}</td>
-        <td class="num">${sh.toLocaleString()}</td><td class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
+        <td data-label="grade"><span class="grade ${s.grade === "?" ? "Q" : s.grade}" title="${esc(gradeText(s.grade))}">${s.grade}</span></td>
+        <td data-label="ticker" class="tick"><span class="grade ${s.grade === "?" ? "Q" : s.grade} mgrade" style="width:24px;height:24px;font-size:12px;margin-right:6px">${s.grade}</span><b><a class="tlink" data-chart="${esc(s.ticker)}" title="Open chart">${esc(s.ticker)}</a></b>${s.segment === "penny" ? ' <span class="chip warn">⚠</span>' : ""}<div title="${esc(s.name)}">${esc(s.name)} · ${esc(s.sector)}</div><div class="btns" style="margin-top:4px"><button class="sm" data-chart="${esc(s.ticker)}">📈 Chart</button> <button class="sm aiBtn" data-i="${i}">✨ Explain</button> <button class="sm addW" data-i="${i}" title="Track in Watchlist">+ Watch</button> <button class="sm znBtn" data-i="${i}" title="Trading in the Zone mindset check">🧠 Mindset</button></div></td>
+        <td data-label="Historical odds">${oddsCell(s)}</td>
+        <td data-label="Strategy" style="white-space:normal;min-width:150px">${esc(scan.strategies[s.strategy].label)}<div class="muted" style="font-size:11px">${esc(scan.segments[s.segment])}</div>${bookLine(s.strategy) ? `<div class="book">${bookLine(s.strategy)}</div>` : ""}</td>
+        <td data-label="Status" class="lst"><span class="chip ${s.status === "Triggered today" ? "up" : ""}">${esc(s.status)}</span></td>
+        <td data-label="Price" class="num lp">${px(s.price)}</td>
+        <td data-label="Entry" class="num"><b>${px(s.entry)}</b></td>
+        <td data-label="Stop-loss" class="num neg">${px(s.stop)} <span class="muted">(-${fmt(s.risk_pct, 1)}%)</span></td>
+        <td data-label="Target 1" class="num pos">${px(s.t1)}</td><td data-label="Target 2" class="num pos" title="${esc(s.exit_rule || "")}">${t2Cell(s)}</td>
+        <td data-label="Shares" class="num">${sh.toLocaleString()}</td><td data-label="Position" class="num">$${Math.round(sh * s.entry).toLocaleString()}</td>
       </tr><tr class="aiRow" id="ai-${i}" hidden><td colspan="13"><div class="ai"></div></td></tr>
       <tr id="zn-${i}" hidden><td colspan="13" style="white-space:normal">${zoneBlock(s, { ticker: s.ticker, segment: s.segment })}</td></tr>`;
     }).join("")}</tbody>`;
@@ -587,13 +647,13 @@ async function loadWatch(check = false) {
   if (!items.length) { $("#watchTbl").innerHTML = `<tr><td class="empty">Nothing tracked yet. Add a position above, or use “+ Watch” on a setup.</td></tr>`; return; }
   $("#watchTbl").innerHTML = `<thead><tr><th>Ticker</th><th class="num">Entry</th><th class="num">Price</th><th class="num">P/L</th><th class="num">R</th><th class="num">Stop</th><th class="num">Suggested stop</th><th>Action</th><th>Signals</th><th></th></tr></thead>
   <tbody>${items.map((p, i) => `<tr class="wrow" data-t="${esc(p.ticker)}" data-entry="${p.entry}" data-stop="${p.stop ?? ""}">
-    <td class="tick"><b><a class="tlink" data-chart="${esc(p.ticker)}" title="Open chart">${esc(p.ticker)}</a></b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
-    <td class="num">${px(p.entry)}</td><td class="num lp">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
-    <td class="num lpnl">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td class="num lr">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
-    <td class="num">${px(p.stop)}</td><td class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
-    <td>${p.action ? `<span class="chip ${p.action.split(" ")[0]}">${esc(p.action)}</span>` : p.error ? `<span class="neg">${esc(p.error)}</span>` : ""}</td>
-    <td style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}${p.action ? `<div class="zline">🧠 ${esc(zoneExit(p.action))}</div>` : ""}</td>
-    <td><button class="sm revBtn" data-t="${esc(p.ticker)}" data-i="${i}">✨ AI review</button> <button class="sm delBtn" data-t="${esc(p.ticker)}">✕</button></td>
+    <td data-label="ticker" class="tick"><b><a class="tlink" data-chart="${esc(p.ticker)}" title="Open chart">${esc(p.ticker)}</a></b><div>${esc(p.note || "")}${p.shares ? ` · ${p.shares} sh` : ""}</div></td>
+    <td data-label="Entry" class="num">${px(p.entry)}</td><td data-label="Price" class="num lp">${p.price != null ? px(p.price) : `<span class="muted">${check ? "–" : "check"}</span>`}</td>
+    <td data-label="P/L" class="num lpnl">${p.pnl_pct != null ? pct(p.pnl_pct, 2) : ""}</td><td data-label="R" class="num lr">${p.r_multiple != null ? fmt(p.r_multiple, 2) + "R" : ""}</td>
+    <td data-label="Stop" class="num">${px(p.stop)}</td><td data-label="Suggested stop" class="num">${p.action === "EXIT" ? `<b class="neg">exit</b>` : p.suggested_stop != null ? `<b>${px(p.suggested_stop)}</b>` : ""}</td>
+    <td data-label="Action">${p.action ? `<span class="chip ${p.action.split(" ")[0]}">${esc(p.action)}</span>` : p.error ? `<span class="neg">${esc(p.error)}</span>` : ""}</td>
+    <td data-label="Signals" style="white-space:normal;min-width:260px">${(p.signals || []).map(s => `<div>• ${esc(s.text)}</div>`).join("")}${p.action ? `<div class="zline">🧠 ${esc(zoneExit(p.action))}</div>` : ""}</td>
+    <td data-label="actions"><button class="sm revBtn" data-t="${esc(p.ticker)}" data-i="${i}">✨ AI review</button> <button class="sm delBtn" data-t="${esc(p.ticker)}">✕</button></td>
   </tr><tr id="rev-${i}" hidden><td colspan="10"><div class="ai"></div></td></tr>`).join("")}</tbody>`;
   applyQuotes();
   document.querySelectorAll(".delBtn").forEach(b => b.onclick = async () => { await api(`/api/watchlist/${b.dataset.t}`, { method: "DELETE" }); loadWatch(); });
